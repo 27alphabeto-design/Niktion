@@ -11,33 +11,43 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const strip = h => { const d = document.createElement('div'); d.innerHTML = h || ''; d.querySelectorAll('h1,h2,p,div,li,br').forEach(e => e.append(' ')); return d.textContent.replace(/\s+/g, ' ').trim(); };
 
 /* ---------- suoni (sintetizzati, nessun file da scaricare) ---------- */
+/* Identità sonora: ogni suono appartiene a una categoria con il suo volume; tre profili timbrici. */
+const SND_CAT = { open: 'ui', tap: 'ui', move: 'ui', close: 'ui', mode: 'ui', start: 'ui', create: 'create', link: 'create', save: 'create', done: 'done', del: 'alert', err: 'alert', remind: 'alert', magic: 'magic' };
+const SND_PROF = { legno: { wave: 'triangle', mul: 1, bell: 0 }, vetro: { wave: 'sine', mul: 1.5, bell: .35 }, minimal: { wave: 'sine', mul: .85, bell: 0, short: .55, soft: .7 } };
 const Snd = {
-  ctx: null, on: true,
+  ctx: null, master: null, on: true, vol: .8, prof: 'legno', cat: { ui: 1, create: 1, done: 1, alert: 1, magic: 1 }, last: {},
   init() {
-    if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+    if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); this.master = this.ctx.createGain(); this.master.connect(this.ctx.destination); } catch (e) { return null; } }
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    return this.ctx;
+    this.master.gain.value = this.vol; return this.ctx;
   },
   tone(f, dur, o = {}) {
-    const c = this.init(); if (!c) return;
-    const t = c.currentTime + (o.delay || 0), osc = c.createOscillator(), g = c.createGain();
-    osc.type = o.type || 'sine'; osc.frequency.setValueAtTime(f, t);
-    if (o.slide) osc.frequency.exponentialRampToValueAtTime(f * o.slide, t + dur);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(o.vol || .05, t + .012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(g).connect(c.destination); osc.start(t); osc.stop(t + dur + .03);
+    const c = this.init(); if (!c) return; const P = SND_PROF[this.prof] || SND_PROF.legno;
+    f *= P.mul; dur *= P.short || 1; const vol = (o.vol || .05) * (o.cv ?? 1) * (P.soft || 1);
+    const t = c.currentTime + (o.delay || 0), g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(vol, 0.0002), t + .012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); g.connect(this.master);
+    const mk = (fr, gv) => { const osc = c.createOscillator(), og = c.createGain(); osc.type = o.type || P.wave; osc.frequency.setValueAtTime(fr, t); if (o.slide) osc.frequency.exponentialRampToValueAtTime(fr * o.slide, t + dur); og.gain.value = gv; osc.connect(og).connect(g); osc.start(t); osc.stop(t + dur + .03); };
+    mk(f, 1); if (P.bell) mk(f * 2.76, P.bell);
   },
-  play(n) {
-    if (!this.on) return;
-    const T = (f, d, o) => this.tone(f, d, o);
+  play(n, force) {
+    if (!this.on && !force) return; const cv = this.cat[SND_CAT[n] || 'ui'] ?? 1; if (!cv) return;
+    const now = performance.now(); if (this.last[n] && now - this.last[n] < 45) return; this.last[n] = now;
+    const T = (f, d, o = {}) => this.tone(f, d, { ...o, cv });
     ({
-      open: () => T(1180, .05, { vol: .03, type: 'triangle' }),
-      tap: () => T(980, .035, { vol: .022, type: 'triangle' }),
+      open: () => T(1180, .05, { vol: .03 }),
+      tap: () => T(980, .035, { vol: .022 }),
+      close: () => T(900, .06, { vol: .025, slide: .8 }),
+      move: () => T(820, .06, { vol: .035, slide: 1.2 }),
+      mode: () => { T(440, .18, { vol: .035, type: 'sine' }); T(660, .22, { vol: .03, type: 'sine', delay: .09 }); },
+      start: () => [392, 523, 659].forEach((f, i) => T(f, .5, { vol: .03, type: 'sine', delay: i * .12 })),
       create: () => { T(660, .1, { vol: .05 }); T(990, .14, { vol: .045, delay: .065 }); },
-      del: () => T(540, .24, { vol: .055, slide: .42, type: 'triangle' }),
-      link: () => { T(1480, .045, { vol: .035, type: 'triangle' }); T(1980, .06, { vol: .028, delay: .04, type: 'triangle' }); },
-      move: () => T(820, .06, { vol: .035, type: 'triangle', slide: 1.2 }),
+      save: () => T(1320, .05, { vol: .018, type: 'sine' }),
+      del: () => T(540, .24, { vol: .055, slide: .42 }),
+      link: () => { T(1480, .045, { vol: .035 }); T(1980, .06, { vol: .028, delay: .04 }); },
       done: () => [523, 659, 784].forEach((f, i) => T(f, .28, { vol: .045, delay: i * .08 })),
-      err: () => T(196, .2, { vol: .05, type: 'triangle' }),
+      err: () => T(196, .2, { vol: .05 }),
+      remind: () => [880, 660, 880].forEach((f, i) => T(f, .2, { vol: .05, type: 'sine', delay: i * .16 })),
+      magic: () => [784, 988, 1175, 1568].forEach((f, i) => T(f, .32, { vol: .028, type: 'sine', delay: i * .055 })),
     })[n]?.();
   },
 };
@@ -748,7 +758,8 @@ function applyPrefs() {
   const p = prefs(), root = document.documentElement;
   if (p.theme === 'auto') { if (root.dataset.nkTheme) { delete root.dataset.theme; delete root.dataset.nkTheme; } }
   else { root.dataset.theme = p.theme; root.dataset.nkTheme = '1'; }
-  Snd.on = p.sound !== false;
+  Snd.on = p.sound !== false; Snd.vol = p.sndVol ?? .8; Snd.prof = p.sndProf || 'legno'; Snd.cat = { ui: 1, create: 1, done: 1, alert: 1, magic: 1, ...(p.sndCat || {}) }; if (Snd.master) Snd.master.gain.value = Snd.vol;
+  fillSoundPrefs?.();
   document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-checked', b.dataset.themeSet === p.theme));
   $('#setSound').checked = Snd.on;
   $('#secInfo').textContent = !S.vault ? 'Nessuna password impostata. Crea una nota segreta per sceglierla.' : Vault.open ? 'Sbloccate. Si bloccano da sole quando esci dall’app o dopo 5 minuti.' : 'Bloccate.';
@@ -762,7 +773,7 @@ $('#openSet').addEventListener('click', openSettings);
 $('#setClose').addEventListener('click', closeSettings);
 setBox.addEventListener('click', e => { if (e.target === setBox) closeSettings(); });
 setBox.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
-document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => { prefs().theme = b.dataset.themeSet; applyPrefs(); Snd.play('tap'); save(); }));
+document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.themeSet, b)));
 $('#setSound').addEventListener('change', e => { prefs().sound = e.target.checked; applyPrefs(); Snd.play('tap'); save(); });
 
 $('#secLock').addEventListener('click', () => { Vault.lock(); applyPrefs(); Snd.play('tap'); });
@@ -1656,6 +1667,90 @@ async function exportDiary() {
 MORE.push(n => ({ sep: 1 }), n => ({ id: 'exp', label: 'Esporta…', sub: 'PDF o Markdown' }));
 MORE_ACT.exp = async n => { const how = await sheet('Esporta la nota', [{ id: 'pdf', label: 'PDF (stampa o salva)' }, { id: 'md', label: 'Markdown (.md)' }]); if (how) exportNote(n, how); };
 $('#items').addEventListener('click', e => { if (e.target.closest('[data-exp=diary]')) exportDiary(); });
+
+/* ---------- SISTEMA DI MOVIMENTO ---------- */
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function withVT(fn, origin) {
+  if (!document.startViewTransition || reduced()) return fn();
+  const r = origin?.getBoundingClientRect?.(), de = document.documentElement;
+  de.style.setProperty('--vtx', r ? r.left + r.width / 2 + 'px' : '50%'); de.style.setProperty('--vty', r ? r.top + r.height / 2 + 'px' : '50%');
+  de.classList.add('vt-theme'); const t = document.startViewTransition(fn); t.finished.finally(() => de.classList.remove('vt-theme'));
+}
+
+/* ---------- PREFERENZE AUDIO ---------- */
+const SND_CATS = [['ui', 'Interfaccia', 'open'], ['create', 'Creazione', 'create'], ['done', 'Completamento', 'done'], ['alert', 'Avvisi ed errori', 'remind'], ['magic', 'Magie', 'magic']];
+function fillSoundPrefs() {
+  const p = prefs(); if (!$('#sndVol')) return;
+  $('#sndVol').value = p.sndVol ?? .8; document.querySelectorAll('[data-sprof]').forEach(b => b.setAttribute('aria-checked', b.dataset.sprof === (p.sndProf || 'legno')));
+  $('#sndCats').innerHTML = SND_CATS.map(([k, l, n]) => `<div class="srow"><span>${l}</span><input type="range" min="0" max="1" step="0.1" data-scat="${k}" value="${(p.sndCat || {})[k] ?? 1}" aria-label="Volume ${l}"><button class="prev" data-sprev="${n}" aria-label="Ascolta ${l}"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button></div>`).join('');
+}
+$('#set').addEventListener('input', e => {
+  const p = prefs();
+  if (e.target.id === 'sndVol') { p.sndVol = +e.target.value; applyPrefs(); save(); }
+  if (e.target.dataset.scat) { (p.sndCat ||= {})[e.target.dataset.scat] = +e.target.value; Snd.cat[e.target.dataset.scat] = +e.target.value; save(); }
+});
+$('#set').addEventListener('click', e => {
+  const pr = e.target.closest('[data-sprof]'); if (pr) { prefs().sndProf = pr.dataset.sprof; applyPrefs(); save(); Snd.play('create', true); }
+  const pv = e.target.closest('[data-sprev]'); if (pv) Snd.play(pv.dataset.sprev, true);
+});
+
+/* ---------- PALETTE COMANDI (⌘K) ---------- */
+const CMDS = [
+  { id: 'note', l: 'Nuova nota', k: 'crea scrivi', run: () => { ui.sel = { type: 'all' }; render(); $('#newNote').click(); } },
+  { id: 'today', l: 'Pagina di oggi', k: 'diario giorno', run: () => openDay(dkey()) },
+  { id: 'secret', l: 'Nuova nota segreta', k: 'cifrata privata', run: () => newSecret() },
+  { id: 'book', l: 'Nuovo libro', k: 'capitoli', run: () => newBook() },
+  { id: 'contact', l: 'Nuovo contatto', k: 'persona rubrica', run: () => { ui.sel = { type: 'contacts' }; render(); $('#newNote').click(); } },
+  { id: 'db', l: 'Nuovo database', k: 'tabella progetto kanban', run: () => addDb() },
+  { id: 'rem', l: 'Nuovo promemoria', k: 'ricorda avviso', run: () => newReminder() },
+  { id: 'memo', l: 'Registra un memo vocale', k: 'audio voce microfono', run: () => { openDay(dkey()); setTimeout(() => $('#tbMic').click(), 300); } },
+  { id: 'journal', l: 'Apri il diario', k: 'calendario', run: () => navTo('journal') },
+  { id: 'stats', l: 'Umore e abitudini', k: 'statistiche grafici', run: () => navTo('stats') },
+  { id: 'ask', l: 'Chiedi al diario', k: 'ai assistente', run: () => navTo('ask') },
+  { id: 'remlist', l: 'Promemoria', k: 'scadenze compleanni', run: () => navTo('reminders') },
+  { id: 'set', l: 'Impostazioni', k: 'preferenze suoni backup', run: () => openSettings() },
+  { id: 'light', l: 'Modalità giorno', k: 'tema chiaro', run: () => setTheme('light') },
+  { id: 'dark', l: 'Modalità notte', k: 'tema scuro', run: () => setTheme('dark') },
+  { id: 'auto', l: 'Aspetto automatico', k: 'tema sistema', run: () => setTheme('auto') },
+  { id: 'backup', l: 'Esporta backup', k: 'salva copia', run: () => $('#bkExport').click() },
+  { id: 'lock', l: 'Blocca le note segrete', k: 'chiudi', run: () => Vault.lock() },
+];
+function navTo(type, id = null) { ui.sel = { type, id }; ui.noteId = null; ui.q = ''; $('#q').value = ''; render(); go(PANES[type]?.direct && window.innerWidth <= 760 ? 'main' : 'list'); }
+function setTheme(t, origin) { withVT(() => { prefs().theme = t; applyPrefs(); }, origin); save(); Snd.play('mode'); }
+let CK = { items: [], i: 0 };
+function ckSearch(q) {
+  const ql = q.trim().toLowerCase(), out = [];
+  const cmd = CMDS.filter(c => !ql || (c.l + ' ' + c.k).toLowerCase().includes(ql)).slice(0, ql ? 6 : 8).map(c => ({ g: 'Azioni', l: c.l, run: c.run, ic: SV.plus }));
+  out.push(...cmd);
+  if (ql) {
+    S.notes.filter(n => !n.secret && !n.archived && ((n.title || '') + ' ' + (n.tags || []).join(' ') + ' ' + strip(n.html)).toLowerCase().includes(ql)).slice(0, 8)
+      .forEach(n => out.push({ g: n.day ? 'Diario' : 'Note', l: n.title || 'Senza titolo', sub: (() => { const t = strip(n.html), i = t.toLowerCase().indexOf(ql); return i < 0 ? t.slice(0, 70) : (i > 20 ? '…' : '') + t.slice(Math.max(0, i - 20), i + 60); })(), run: () => { ui.sel = { type: n.day ? 'journal' : 'all' }; openNote(n.id); }, ic: SV.doc }));
+    S.contacts.filter(c => [cName(c), c.stage, c.email].join(' ').toLowerCase().includes(ql)).slice(0, 5).forEach(c => out.push({ g: 'Persone', l: cName(c), sub: c.email || c.phone || '', run: () => openContact(c.id), ic: IC.person }));
+    S.books.filter(b => b.title.toLowerCase().includes(ql)).slice(0, 4).forEach(b => out.push({ g: 'Libri', l: b.title, run: () => { ui.bookTab = 'read'; navTo('book', b.id); }, ic: IC.book }));
+    (S.dbs || []).forEach(d => { if (d.name.toLowerCase().includes(ql)) out.push({ g: 'Database', l: d.name, run: () => navTo('db', d.id), ic: ICX.db });
+      d.rows.filter(r => Object.values(r.c).join(' ').toLowerCase().includes(ql)).slice(0, 3).forEach(r => out.push({ g: 'Database', l: rowTitle(d, r), sub: d.name, run: () => { navTo('db', d.id); setTimeout(() => openRow(d, r), 120); }, ic: ICX.db })); });
+    allTags().filter(([t]) => t.includes(ql)).slice(0, 4).forEach(([t, c]) => out.push({ g: 'Tag', l: t, sub: c + ' note', run: () => navTo('tag', t), ic: ICX.tag }));
+  } else {
+    S.notes.filter(n => !n.secret && !n.archived).sort((a, b) => b.updated - a.updated).slice(0, 5).forEach(n => out.push({ g: 'Recenti', l: n.title || 'Senza titolo', run: () => { ui.sel = { type: n.day ? 'journal' : 'all' }; openNote(n.id); }, ic: SV.doc }));
+  }
+  return out;
+}
+function ckRender() {
+  let g = ''; $('#ckList').innerHTML = CK.items.map((it, i) => `${it.g !== g ? `<p>${g = it.g}</p>` : ''}<button role="option" data-ck="${i}" class="${i === CK.i ? 'on' : ''}" aria-selected="${i === CK.i}"><span class="ckic">${it.ic || ''}</span><span><b>${esc(it.l)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`).join('') || '<p class="ckempty">Nessun risultato</p>';
+  $('#ckList .on')?.scrollIntoView({ block: 'nearest' });
+}
+function openCmd() { const b = $('#cmdk'); b.classList.remove('closing'); b.hidden = false; $('#ckQ').value = ''; CK.items = ckSearch(''); CK.i = 0; ckRender(); setTimeout(() => $('#ckQ').focus(), 30); Snd.play('open'); }
+function closeCmd() { const b = $('#cmdk'); b.classList.add('closing'); setTimeout(() => { b.hidden = true; b.classList.remove('closing'); }, 180); }
+function ckRun(i) { const it = CK.items[i]; if (!it) return; closeCmd(); setTimeout(() => it.run(), 60); }
+$('#ckQ').addEventListener('input', e => { CK.items = ckSearch(e.target.value); CK.i = 0; ckRender(); });
+$('#ckQ').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); CK.i = (CK.i + (e.key === 'ArrowDown' ? 1 : -1) + CK.items.length) % Math.max(1, CK.items.length); ckRender(); }
+  else if (e.key === 'Enter') { e.preventDefault(); ckRun(CK.i); } else if (e.key === 'Escape') closeCmd();
+});
+$('#ckList').addEventListener('click', e => { const b = e.target.closest('[data-ck]'); if (b) ckRun(+b.dataset.ck); });
+$('#cmdk').addEventListener('click', e => { if (e.target.id === 'cmdk') closeCmd(); });
+$('#openCmd').addEventListener('click', openCmd);
+document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#cmdk').hidden ? openCmd() : closeCmd(); } });
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
