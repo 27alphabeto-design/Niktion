@@ -974,3 +974,30 @@ a.ts{display:inline-block;background:var(--tint-fill);color:#fff;border-radius:9
 .ni.on>svg{animation:niPop var(--d3) var(--bounce)}
 @keyframes niPop{40%{transform:scale(1.25) rotate(-6deg)}}
 .ni{transition:background-color var(--d2) var(--e-std),transform var(--d1)}
+
+/* ===== Strumenti di scrittura ===== */
+.qf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font:13px var(--sf);color:var(--label-2);padding:4px 14px 8px;margin:0}
+.wgoal{height:10px;border-radius:99px;background:var(--fill);overflow:hidden;margin:6px 0}
+.wgoal span{display:block;height:100%;background:var(--tint-fill);border-radius:inherit;transition:width var(--d4) var(--spring)}
+.heat{display:grid;grid-template-rows:repeat(7,12px);grid-auto-flow:column;grid-auto-columns:12px;gap:3px;overflow-x:auto;padding:4px 0 8px}
+.heat i,.heatleg i{width:12px;height:12px;border-radius:3px;background:var(--fill);display:inline-block}
+.heat .hx{background:none}
+.heat .h1,.heatleg .h1{background:color-mix(in srgb,var(--tint) 28%,var(--fill))}
+.heat .h2,.heatleg .h2{background:color-mix(in srgb,var(--tint) 52%,var(--fill))}
+.heat .h3,.heatleg .h3{background:color-mix(in srgb,var(--tint) 76%,var(--fill))}
+.heat .h4,.heatleg .h4{background:var(--tint)}
+.heatleg{display:flex;align-items:center;gap:3px}
+.graph{width:100%;height:auto;max-height:72vh;display:block}
+.graph line{stroke:var(--sep);stroke-width:1.5}
+.gn{cursor:pointer;animation:popIn var(--d3) var(--bounce) both;transform-box:fill-box;transform-origin:center}
+.gn circle{fill:var(--tint);stroke:var(--bg);stroke-width:2;transition:r var(--d2)}
+.gn:hover circle,.gn:focus circle{fill:#D6A86C}
+.gn:focus{outline:none}
+.gn text{font:600 11px var(--sf);fill:var(--label);text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:3px}
+/* scrittura concentrata */
+body.zen #side,body.zen #list,body.zen #vplayer:not(.min){display:none!important}
+body.zen{grid-template-columns:1fr!important}
+body.zen #main{grid-column:1/-1;display:flex!important}
+body.zen .content{max-width:680px;margin-inline:auto}
+body.zen #tb{opacity:.2;transition:opacity var(--d3)}
+body.zen #tb:hover,body.zen #tb:focus-within{opacity:1}

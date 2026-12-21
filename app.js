@@ -262,7 +262,7 @@ async function editBook(id) {
 
 /* ---------- colonna 2: elenco o ricerca ---------- */
 function visibleNotes() {
-  let list = S.notes;
+  let list = ui.sel.type === 'archive' ? S.notes.filter(n => n.archived) : S.notes.filter(n => !n.archived);
   if (ui.sel.type === 'folder') list = list.filter(n => n.folderId === ui.sel.id);
   if (ui.sel.type === 'tag') list = list.filter(n => (n.tags || []).includes(ui.sel.id));
   return [...list].sort((a, b) => (!!b.pinned - !!a.pinned) || b.updated - a.updated);
@@ -305,7 +305,7 @@ function animateList(q) {
 }
 function renderList() {
   const q = ui.q.trim().toLowerCase();
-  const head = ui.sel.type === 'tag' ? ui.sel.id : ui.sel.type === 'contacts' ? 'Contatti' : ui.sel.type === 'all' ? 'Tutte le note' : ui.sel.type === 'folder' ? folder(ui.sel.id)?.name : book(ui.sel.id)?.title;
+  const head = ui.sel.type === 'archive' ? 'Archivio' : ui.sel.type === 'tag' ? ui.sel.id : ui.sel.type === 'contacts' ? 'Contatti' : ui.sel.type === 'all' ? 'Tutte le note' : ui.sel.type === 'folder' ? folder(ui.sel.id)?.name : book(ui.sel.id)?.title;
   $('#ltitle').textContent = q ? 'Risultati' : head || 'Note';
   $('#newNote').title = $('#newNote').ariaLabel = $('#newNote2').ariaLabel = ui.sel.type === 'book' ? 'Nuovo capitolo' : ui.sel.type === 'contacts' ? 'Nuovo contatto' : 'Nuova nota';
   $('#q').placeholder = ui.sel.type === 'contacts' ? 'Cerca contatti e note' : 'Cerca in note e contatti';
@@ -314,7 +314,9 @@ function renderList() {
   $('#newNote').hidden = $('#newNote2').hidden = !!P?.hideNew;
   if (P) { $('#ltitle').textContent = P.title(); $('#newNote').title = $('#newNote').ariaLabel = P.newLabel || 'Nuova nota'; $('#items').innerHTML = P.list ? P.list() : ''; $('#lockNow').hidden = !Vault.open; $('#lcount').textContent = P.count?.() || ''; P.after?.(); return; }
   if (q) {
-    const hits = S.notes.filter(n => !n.secret && (n.title + ' ' + (n.tags || []).join(' ') + ' ' + strip(n.html) + ' ' + n.files.map(f => f.name).join(' ')).toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
+    const F = parseQ(q), tq = F.text;
+    const hits = S.notes.filter(n => !n.secret && F.ok(n) && (!tq || (n.title + ' ' + (n.tags || []).join(' ') + ' ' + strip(n.html) + ' ' + n.files.map(f => f.name).join(' ')).toLowerCase().includes(tq))).sort((a, b) => b.updated - a.updated);
+    if (F.n) { $('#items').innerHTML = `<p class="qf">${F.labels.map(l => `<span class="tag">${esc(l)}</span>`).join('')} · ${hits.length} ${hits.length === 1 ? 'nota' : 'note'}</p>` + (hits.map(n => noteItem(n, tq)).join('') || '<p class="hint">Nessuna nota con questi filtri.</p>'); $('#lcount').textContent = ''; animateList(q); return; }
     const bh = S.books.filter(b => b.title.toLowerCase().includes(q));
     const ch = sortC().filter(c => [c.first, c.last, c.stage, c.email, c.phone, c.web, strip(c.html)].join(' ').toLowerCase().includes(q));
     h = ch.map(c => contactItem(c, q)).join('') + bh.map(b => `<button class="it" data-book="${b.id}"><h3>${hl(b.title, q)}</h3><div class="sn">Libro · ${b.chapters.length} capitoli</div></button>`).join('') +
@@ -2277,6 +2279,91 @@ W.focus = { t: 'Concentrazione', ic: ICX.focus, body: () => `<div class="wth"><b
 WDEF.splice(3, 0, ['focus', 's']);
 /* suono di apertura alla prima interazione */
 addEventListener('pointerdown', () => setTimeout(() => Snd.play('start'), 40), { once: true });
+
+/* =====================================================================
+   STRUMENTI DI SCRITTURA — archivio, filtri, scorciatoie, statistiche, grafo
+   ===================================================================== */
+function pDate(v) { let m = v.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/); if (m) return new Date(+m[1], m[2] - 1, +(m[3] || 1)); m = v.match(/^(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})$/); if (m) return new Date(+m[3] < 100 ? 2000 + +m[3] : +m[3], m[2] - 1, +m[1]); if (/^\d{4}$/.test(v)) return new Date(+v, 0, 1); return null; }
+function parseQ(q) {
+  const tests = [], labels = []; const text = q.replace(/(tag|cartella|prima|dopo|tipo|in):("[^"]+"|\S+)/g, (_, k, v) => { v = v.replace(/"/g, ''); let f;
+    if (k === 'tag') { f = n => (n.tags || []).some(t => t.toLowerCase() === v); labels.push('#' + v); }
+    else if (k === 'cartella') { f = n => (folder(n.folderId)?.name || '').toLowerCase().includes(v); labels.push('Cartella: ' + v); }
+    else if (k === 'prima' || k === 'dopo') { const d = pDate(v); if (!d) return _; const t = d.getTime() + (k === 'prima' ? 0 : DAY); f = k === 'prima' ? n => n.updated < t : n => n.updated >= t - DAY; labels.push((k === 'prima' ? 'Prima del ' : 'Dal ') + d.toLocaleDateString('it-IT')); }
+    else if (k === 'tipo' || k === 'in') { const T = { diario: n => !!n.day, foto: n => /<img/.test(n.html || '') || n.files.some(x => /^image/.test(x.type)), video: n => /class="yt"/.test(n.html || ''), pdf: n => n.files.some(x => /pdf/.test(x.type) || /\.pdf$/i.test(x.name)), todo: n => /class="todo"/.test(n.html || ''), fissate: n => !!n.pinned, archivio: n => !!n.archived, allegati: n => n.files.length > 0, memo: n => /class="memo"/.test(n.html || '') }; f = T[v]; if (!f) return _; labels.push(v[0].toUpperCase() + v.slice(1)); }
+    tests.push(f); return ''; });
+  return { text: text.trim().replace(/\s+/g, ' '), n: tests.length, labels, ok: n => tests.every(f => f(n)) };
+}
+/* archivia e duplica */
+function setArchived(n, v) { n.archived = v || undefined; if (!v) delete n.archived; save(); Snd.play(v ? 'save' : 'open'); if (v && ui.noteId === n.id && ui.sel.type !== 'archive') ui.noteId = null; render(); toast(v ? 'Nota archiviata' : 'Nota ripristinata', { l: 'Annulla', run: () => setArchived(n, !v) }); }
+function duplicate(n) { if (n.secret) { toast('Le note segrete non si duplicano'); return; } const t = Date.now(), c = { ...JSON.parse(JSON.stringify(n)), id: uid(), title: (n.title || 'Senza titolo') + ' (copia)', created: t, updated: t, hist: [], day: undefined, pinned: undefined }; delete c.day; delete c.pinned; S.notes.unshift(c); save(); Snd.play('create'); if (ui.sel.type === 'journal') ui.sel = { type: 'all' }; openNote(c.id); toast('Nota duplicata'); }
+MORE.push(n => ({ sep: 1 }), n => ({ id: 'dup', label: 'Duplica la nota', off: n.secret }), n => ({ id: 'arch', label: n.archived ? 'Togli dall’archivio' : 'Archivia', sub: n.archived ? '' : 'Sparisce dagli elenchi, resta nella ricerca' }), n => ({ id: 'zen', label: 'Scrittura concentrata', sub: '⌘⌥F' }));
+Object.assign(MORE_ACT, { dup: duplicate, arch: n => setArchived(n, !n.archived), zen: () => zen(true) });
+const nav0 = NAVX.end; NAVX.end = item => `<div class="grp gap">${item('writing', null, ICX.pen, 'Scrittura', '')}${item('graph', null, ICX.graph, 'Mappa dei collegamenti', '')}${S.notes.some(n => n.archived) ? item('archive', null, ICX.arch, 'Archivio', S.notes.filter(n => n.archived).length) : ''}</div>` + nav0(item);
+ICX.pen = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+ICX.graph = '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="M8.3 7l7.4.6M7 8.3l2.2 7.4M16.4 10l-4.6 6"/></svg>';
+ICX.arch = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg>';
+/* scrittura concentrata */
+function zen(on) { document.body.classList.toggle('zen', on); Snd.play(on ? 'mode' : 'close'); if (on) { go('main'); toast('Scrittura concentrata · Esc per uscire'); setTimeout(() => ed.focus(), 50); } }
+/* parole scritte oggi */
+const wc = h => (strip(h || '').match(/[\p{L}\p{N}’']+/gu) || []).length; let wcT = null; const wcLast = new Map();
+ed.addEventListener('focus', () => { const n = cur(); if (n) wcLast.set(n.id, wc(n.html)); });
+ed.addEventListener('input', () => { clearTimeout(wcT); wcT = setTimeout(() => { const n = cur(); if (!n) return; const now = wc(n.html), was = wcLast.get(n.id) ?? now, d = now - was; wcLast.set(n.id, now); if (d > 0 && d < 2000) { const di = dayInfo(dkey(), true), g = prefs().wordGoal || 0, before = di.words || 0; di.words = before + d; if (g && before < g && di.words >= g) { Snd.play('done'); toast(`Obiettivo raggiunto: ${g} parole oggi`); } save(); } }, 1200); });
+PANES.writing = {
+  title: () => 'Scrittura', direct: true, hideNew: true, list: () => '<p class="hint left">Quanto scrivi, quando scrivi, e un obiettivo quotidiano. Le parole si contano mentre scrivi, solo su questo dispositivo.</p>',
+  main(el) {
+    const g = prefs().wordGoal || 0, today = dayInfo(dkey()).words || 0, ks = lastDays(371), act = {}; S.notes.forEach(n => { if (n.secret) return; const k = dkey(new Date(n.created)); act[k] = (act[k] || 0) + 1; });
+    const val = k => (S.days?.[k]?.words || 0) + (act[k] || 0) * 20, mx = Math.max(1, ...ks.map(val)), lvl = k => { const v = val(k); return !v ? 0 : v < mx * .25 ? 1 : v < mx * .5 ? 2 : v < mx * .75 ? 3 : 4; };
+    const pad = (new Date(kdate(ks[0])).getDay() + 6) % 7, cells = [...Array(pad).fill(null), ...ks];
+    const words = S.notes.filter(n => !n.secret).reduce((a, n) => a + wc(n.html), 0), week = lastDays(7).reduce((a, k) => a + (S.days?.[k]?.words || 0), 0);
+    let run = 0; for (const k of [...ks].reverse()) { if (val(k)) run++; else if (k !== dkey()) break; }
+    el.innerHTML = `<div class="mhead"><div><small>Scrittura</small><h2>${today} parole oggi</h2></div><button class="pill" data-wg>${g ? 'Obiettivo: ' + g : 'Imposta un obiettivo'}</button></div>
+      ${g ? `<div class="wgoal"><span style="width:${Math.min(100, today / g * 100)}%"></span></div><p class="mnote">${today >= g ? 'Obiettivo di oggi raggiunto.' : `Mancano ${g - today} parole.`}</p>` : ''}
+      <div class="stgrid"><div class="stcard"><small>Ultimi 7 giorni</small><b>${week}</b><span>parole scritte</span></div><div class="stcard"><small>In tutto</small><b>${words.toLocaleString('it-IT')}</b><span>parole in ${S.notes.filter(n => !n.secret).length} note</span></div><div class="stcard"><small>Giorni attivi di fila</small><b>${run}</b><span>con almeno una nota o parola</span></div></div>
+      <h3 class="mlab">L’ultimo anno</h3><div class="heat" role="img" aria-label="Attività di scrittura nell’ultimo anno">${cells.map(k => k ? `<i class="h${lvl(k)}" title="${dayTitle(k)}: ${S.days?.[k]?.words || 0} parole${act[k] ? ', ' + act[k] + ' note nuove' : ''}"></i>` : '<i class="hx"></i>').join('')}</div>
+      <p class="mnote heatleg">Meno <i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> Più</p>`;
+  },
+};
+$('#pane').addEventListener('click', async e => { if (ui.sel.type !== 'writing' || !e.target.closest('[data-wg]')) return; const v = await dialog({ title: 'Obiettivo di parole al giorno', input: String(prefs().wordGoal || 300), type: 'number', ok: 'Salva' }); if (v == null) return; prefs().wordGoal = Math.max(0, parseInt(v) || 0); save(); renderMain(); });
+/* mappa dei collegamenti */
+PANES.graph = {
+  title: () => 'Mappa dei collegamenti', direct: true, hideNew: true, list: () => '<p class="hint left">Ogni punto è una nota, ogni linea un collegamento fatto con #. Tocca un punto per aprire la nota. Le note segrete non compaiono.</p>',
+  main(el) {
+    const ns = S.notes.filter(n => !n.secret && !n.archived), id = new Map(ns.map((n, i) => [n.id, i])), E = [];
+    ns.forEach((n, i) => (n.html || '').replace(/data-ln="([^"]+)"/g, (_, t) => { if (id.has(t) && id.get(t) !== i) E.push([i, id.get(t)]); }));
+    const deg = ns.map(() => 0); E.forEach(([a, b]) => { deg[a]++; deg[b]++; });
+    const keep = ns.map((_, i) => deg[i] > 0); const V = ns.map((n, i) => ({ n, i, x: Math.cos(i * 2.4) * (100 + i * 3), y: Math.sin(i * 2.4) * (100 + i * 3), vx: 0, vy: 0 })).filter((_, i) => keep[i]);
+    if (!V.length) { el.innerHTML = '<div class="mhead"><div><small>Mappa</small><h2>Nessun collegamento ancora</h2></div></div><div class="mempty">Scrivi # in una nota e scegline un’altra: qui vedrai come i tuoi pensieri si collegano.</div>'; return; }
+    const at = new Map(V.map(v => [v.i, v])), L = E.filter(([a, b]) => at.has(a) && at.has(b)).map(([a, b]) => [at.get(a), at.get(b)]);
+    for (let it = 0; it < 220; it++) { for (const a of V) for (const b of V) { if (a === b) continue; const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + .01, f = 2200 / d2; a.vx += dx * f / Math.sqrt(d2); a.vy += dy * f / Math.sqrt(d2); }
+      for (const [a, b] of L) { const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, f = (d - 90) * .02; a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f; }
+      for (const v of V) { v.vx -= v.x * .004; v.vy -= v.y * .004; v.x += v.vx * .5; v.y += v.vy * .5; v.vx *= .6; v.vy *= .6; } }
+    const xs = V.map(v => v.x), ys = V.map(v => v.y), x0 = Math.min(...xs) - 70, y0 = Math.min(...ys) - 40, w = Math.max(...xs) - x0 + 70, h = Math.max(...ys) - y0 + 40;
+    el.innerHTML = `<div class="mhead"><div><small>Mappa</small><h2>${V.length} note collegate</h2></div><span class="mnote">${L.length} collegamenti</span></div><svg class="graph" viewBox="${x0} ${y0} ${w} ${h}" role="img" aria-label="Mappa dei collegamenti tra le note">${L.map(([a, b]) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`).join('')}${V.map((v, k) => `<g class="gn" data-gn="${v.n.id}" tabindex="0" role="button" style="animation-delay:${Math.min(k, 30) * 25}ms"><circle cx="${v.x}" cy="${v.y}" r="${6 + Math.min(10, deg[v.i] * 2)}"/><text x="${v.x}" y="${v.y + 22 + Math.min(10, deg[v.i] * 2)}">${esc(titleOf(v.n).slice(0, 26))}</text></g>`).join('')}</svg>`;
+  },
+};
+$('#pane').addEventListener('click', e => { const g = ui.sel.type === 'graph' && e.target.closest('[data-gn]'); if (g) { ui.sel = { type: 'all' }; openNote(g.dataset.gn); } });
+$('#pane').addEventListener('keydown', e => { const g = ui.sel.type === 'graph' && e.key === 'Enter' && e.target.closest('[data-gn]'); if (g) { ui.sel = { type: 'all' }; openNote(g.dataset.gn); } });
+/* importa Markdown */
+const mdIn = Object.assign(document.createElement('input'), { type: 'file', accept: '.md,.markdown,.txt,text/markdown,text/plain', multiple: true, hidden: true }); document.body.append(mdIn);
+mdIn.addEventListener('change', async () => { const fs = [...mdIn.files]; mdIn.value = ''; let last = null;
+  for (const f of fs) { if (f.size > 2e6) { toast(f.name + ': file troppo grande'); continue; } const t = await f.text(), m = t.match(/^\s*#\s+(.+)$/m), body = m ? t.replace(m[0], '') : t, now = Date.now();
+    last = { id: uid(), title: (m ? m[1] : f.name.replace(/\.(md|markdown|txt)$/i, '')).trim().slice(0, 200), html: cleanHTML(mdx(body)) || '<p><br></p>', folderId: ui.sel.type === 'folder' ? ui.sel.id : null, files: [], tags: ['importata'], created: now, updated: now }; S.notes.unshift(last); }
+  if (!last) return; save(); Snd.play('done'); ui.sel = { type: 'all' }; openNote(last.id); toast(fs.length > 1 ? `${fs.length} note importate` : 'Nota importata'); });
+/* modelli aggiuntivi */
+DEFAULT_TPL.push({ id: 't-lez', name: 'Lezione', title: 'Lezione', html: '<p><b>Materia:</b> </p><p><b>Docente:</b> </p><p><b>Data:</b> </p><h2>Argomenti</h2><ul><li><br></li></ul><h2>Appunti</h2><p><br></p><h2>Parole chiave</h2><p><br></p><h2>Domande da fare</h2><ul class="todo"><li><br></li></ul><h2>Riassunto in 3 righe</h2><p><br></p>' });
+DB_TPL.push({ id: 'shoot', name: 'Shooting', props: [['Shooting', 'title'], ['Cliente', 'contact'], ['Data', 'date'], ['Luogo', 'text'], ['Tipo', 'status', st('Foto', 'Video', 'Foto e video')], ['Stato', 'status', st('Da organizzare', 'Confermato', 'Scattato', 'In editing', 'Consegnato')], ['Compenso', 'number', null, '€']] });
+/* scorciatoie da tastiera (Mac: ⌘⌥, Windows: Ctrl+Alt) */
+const KEYS = [['KeyN', 'Nuova nota', () => $('#newNote').hidden ? (navTo('all'), $('#newNote').click()) : $('#newNote').click()], ['KeyT', 'Pagina di oggi', () => openDay(dkey())], ['KeyH', 'Home', () => navTo('home')], ['KeyF', 'Scrittura concentrata', () => cur() && zen(!document.body.classList.contains('zen'))], ['KeyA', 'Archivia la nota', () => cur() && !cur().secret && setArchived(note(ui.noteId), !note(ui.noteId).archived)], ['KeyD', 'Duplica la nota', () => cur() && duplicate(note(ui.noteId))], ['KeyP', 'Timer di concentrazione', () => navTo('focus')], ['KeyS', 'Cerca', () => { go('list'); $('#q').focus(); }]];
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.body.classList.contains('zen')) { zen(false); return; }
+  const mod = (e.metaKey || e.ctrlKey) && e.altKey; if (!mod) { if ((e.metaKey || e.ctrlKey) && e.key === '/') { e.preventDefault(); showKeys(); } return; }
+  const k = KEYS.find(x => x[0] === e.code); if (k) { e.preventDefault(); k[2](); }
+});
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+function showKeys() { sheet('Scorciatoie da tastiera', [{ id: '', label: (isMac ? '⌘' : 'Ctrl') + ' K', sub: 'Cerca e comandi' }, { id: '', label: (isMac ? '⌘' : 'Ctrl') + ' J', sub: 'Magie della nota' }, ...KEYS.map(([c, l]) => ({ id: '', label: (isMac ? '⌘⌥ ' : 'Ctrl Alt ') + c.slice(3), sub: l })), { id: '', label: 'Esc', sub: 'Chiude pannelli e la scrittura concentrata' }]); }
+CMDS.push({ id: 'zen', l: 'Scrittura concentrata', k: 'zen focus distrazioni', run: () => cur() ? zen(true) : toast('Apri prima una nota') }, { id: 'imd', l: 'Importa file Markdown', k: 'importa md testo', run: () => mdIn.click() }, { id: 'keys', l: 'Scorciatoie da tastiera', k: 'tasti shortcut', run: showKeys }, { id: 'writing', l: 'Statistiche di scrittura', k: 'parole obiettivo', run: () => navTo('writing') }, { id: 'graph', l: 'Mappa dei collegamenti', k: 'grafo link', run: () => navTo('graph') }, { id: 'arch', l: 'Archivio', k: 'archiviate', run: () => navTo('archive') }, { id: 'filt', l: 'Aiuto sui filtri di ricerca', k: 'tag: cartella: prima: dopo: tipo:', run: () => dialog({ title: 'Filtri di ricerca', text: 'Scrivili nella ricerca, anche insieme a parole:\n\ntag:idee\ncartella:università\ndopo:2026-11-01  ·  prima:15/12/2026\ntipo:diario · foto · video · pdf · todo · memo · fissate · allegati · archivio\n\nEsempio: tipo:foto dopo:2026-12 mare', ok: 'Ho capito', noCancel: 1 }) });
+/* promemoria di backup (solo un avviso, nessun invio) */
+setTimeout(() => { const p = prefs(), n = S.notes.filter(x => !x.sample).length; if (n >= 3 && (!p.lastBackup || Date.now() - p.lastBackup > 14 * DAY) && sessionStorage.getItem('nkBk') !== '1') { try { sessionStorage.setItem('nkBk', '1'); } catch (e) {} toast(p.lastBackup ? 'Ultimo backup più di due settimane fa' : 'Non hai ancora fatto un backup', { l: 'Esporta', run: () => $('#bkExport').click() }); } }, 4000);
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
