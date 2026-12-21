@@ -102,6 +102,7 @@
         <button id="edLock" class="icon" aria-label="Rendi nota segreta" title="Rendi nota segreta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></button>
         <select id="edFolder" aria-label="Cartella"></select>
         <select id="edBook" aria-label="Aggiungi a un libro"></select>
+        <button id="edMore" class="icon" aria-label="Altre azioni" title="Altre azioni"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
         <button id="edDel" class="icon danger" title="Elimina nota" aria-label="Elimina nota">
           <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
         </button>
@@ -160,6 +161,7 @@
       <input id="edTitle" class="etitle" placeholder="Titolo" autocomplete="off" aria-label="Titolo della nota">
       <div id="edBooks" class="chips"></div>
       <div id="dayBar" class="daybar" hidden></div>
+      <div id="tplStrip" class="tplstrip" hidden></div>
       <div id="ed" class="content" contenteditable="true" spellcheck="true" data-ph="Inizia a scrivere… usa # per collegare una nota e @ per un contatto"></div>
       <div id="edFiles" class="files"></div>
       <div id="edLinks" class="blinks"></div>
@@ -246,6 +248,9 @@
 <input type="file" id="docIn" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- foglio azioni -->
+<div id="sheet" class="dlg sheetwrap" hidden><div class="sheetbox" role="dialog" aria-modal="true"><p id="shTitle"></p><div id="shItems"></div><button class="shcancel" data-sh="">Annulla</button></div></div>
 
 <!-- finestra di dialogo -->
 <div id="dlg" class="dlg" hidden>

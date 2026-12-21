@@ -296,6 +296,7 @@ function renderList() {
   $('#q').placeholder = ui.sel.type === 'contacts' ? 'Cerca contatti e note' : 'Cerca in note e contatti';
   let h = '';
   const P = !q && PANES[ui.sel.type];
+  $('#newNote').hidden = $('#newNote2').hidden = !!P?.hideNew;
   if (P) { $('#ltitle').textContent = P.title(); $('#newNote').title = $('#newNote').ariaLabel = P.newLabel || 'Nuova nota'; $('#items').innerHTML = P.list ? P.list() : ''; $('#lockNow').hidden = !Vault.open; $('#lcount').textContent = P.count?.() || ''; P.after?.(); return; }
   if (q) {
     const hits = S.notes.filter(n => !n.secret && (n.title + ' ' + strip(n.html) + ' ' + n.files.map(f => f.name).join(' ')).toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
@@ -439,12 +440,13 @@ const ed = $('#ed');
 function fillEditor(n) {
   const c = isC(n);
   if ($('#editor').dataset.id !== n.id) {
+    snapFlush(); snapStart(n);
     ed.innerHTML = n.html; $('#editor').dataset.id = n.id; status(''); $('.paper').scrollTop = 0; closeAc();
     if (c) ['first', 'last', 'stage', 'phone', 'email', 'web'].forEach(k => { $('#c' + k[0].toUpperCase() + k.slice(1)).value = n[k] || ''; });
     else $('#edTitle').value = n.title;
   }
   refreshLinks(ed);
-  ['#edTitle', '#edBooks', '#edFolder', '#edBook', '#edLock'].forEach(x => $(x).hidden = c); if (c) $('#dayBar').hidden = true;
+  ['#edTitle', '#edBooks', '#edFolder', '#edBook', '#edLock', '#edMore'].forEach(x => $(x).hidden = c); if (c) $('#dayBar').hidden = $('#tplStrip').hidden = true;
   $('#cHead').hidden = !c;
   ed.dataset.ph = c ? 'Scrivi qui tutto quello che sai su questa persona… # collega una nota, @ un altro contatto' : 'Inizia a scrivere… usa # per collegare una nota e @ per un contatto';
   $('#edFiles').innerHTML = filesHTML(n, true);
@@ -457,6 +459,7 @@ function fillEditor(n) {
   $('#edBook').innerHTML = `<option value="">Aggiungi a libro…</option>` + S.books.filter(b => !inB.includes(b)).map(b => `<option value="${b.id}">${esc(b.title)}</option>`).join('');
   $('#edBooks').innerHTML = inB.map(b => `<span>${SV.book}${esc(b.title)} · cap. ${b.chapters.indexOf(n.id) + 1}<button data-unbook="${b.id}" aria-label="Togli da ${esc(b.title)}">✕</button></span>`).join('');
   $('#edFiles').innerHTML = filesHTML(n, true);
+  $('#tplStrip').hidden = !!strip(n.html) || /<img|<audio/.test(n.html || ''); if (!$('#tplStrip').hidden) $('#tplStrip').innerHTML = '<span>Parti da un modello</span>' + allTpl().slice(0, 4).map(t => `<button class="pill" data-tpl="${t.id}">${esc(t.name)}</button>`).join('') + '<button class="pill" data-tpl="__more">Altri…</button>';
   $('#dayBar').hidden = !meta.day; if (meta.day) $('#dayBar').innerHTML = dayBarHTML(meta.day);
   $('#edBack span').textContent = ui.sel.type === 'book' ? 'Libro' : ui.sel.type === 'journal' ? 'Diario' : 'Note';
   $('#edBack').style.display = ui.sel.type === 'book' ? 'inline-block' : '';
@@ -464,8 +467,8 @@ function fillEditor(n) {
 function filesHTML(n, edit) {
   return n.files.map(f => `<div class="file"><span class="fi">${esc((f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span><a href="#" data-fopen="${n.id}|${f.id}">${esc(f.name)}</a><small>${size(f.size)}</small>${edit ? `<button data-fdel="${f.id}" aria-label="Rimuovi file">×</button>` : ''}</div>`).join('');
 }
-const touch = () => { const n = cur(); if (!n) return; n.updated = Date.now(); if (n._secret) { note(n.id).updated = n.updated; Vault.queue(n.id); Vault.poke(); } if (S.sample) S.sample = false; save(); renderList(); };
-ed.addEventListener('input', () => { const n = cur(); if (!n) return; n.html = ed.innerHTML; touch(); checkTrigger(); });
+const touch = () => { const n = cur(); if (!n) return; n.updated = Date.now(); snapTick(n); if (n._secret) { note(n.id).updated = n.updated; Vault.queue(n.id); Vault.poke(); } if (S.sample) S.sample = false; save(); renderList(); };
+ed.addEventListener('input', () => { const n = cur(); if (!n) return; n.html = ed.innerHTML; touch(); checkTrigger(); if (!$('#tplStrip').hidden && strip(n.html)) $('#tplStrip').hidden = true; });
 
 /* --- scheda contatto --- */
 function fillContactHead(c) {
@@ -572,10 +575,11 @@ $('#edBooks').addEventListener('click', e => { const b = e.target.closest('[data
 $('#edBack').addEventListener('click', () => { if (ui.sel.type === 'book' && !isC(cur())) { ui.noteId = null; render(); go('main'); } else go('list'); });
 $('#edDel').addEventListener('click', async () => {
   if (isC(cur())) {
-    if (await dialog({ title: 'Eliminare il contatto?', text: 'Le menzioni @ nelle note resteranno come testo. Non si può annullare.', ok: 'Elimina', danger: true }) !== '__ok') return;
-    Snd.play('del'); S.contacts = S.contacts.filter(c => c.id !== ui.contactId); ui.contactId = null; $('#editor').dataset.id = ''; save(); render(); go('list'); return;
+    if (await dialog({ title: 'Eliminare il contatto?', text: 'Andrà in Eliminati: potrai recuperarlo per 30 giorni.', ok: 'Elimina', danger: true }) !== '__ok') return;
+    toTrash('contact', contact(ui.contactId)); Snd.play('del'); S.contacts = S.contacts.filter(c => c.id !== ui.contactId); ui.contactId = null; $('#editor').dataset.id = ''; save(); render(); go('list'); return;
   }
-  if (await dialog({ title: 'Eliminare la nota?', text: 'La nota verrà tolta anche dai libri. Non si può annullare.', ok: 'Elimina', danger: true }) !== '__ok') return;
+  if (await dialog({ title: 'Eliminare la nota?', text: 'Andrà in Eliminati: potrai recuperarla per 30 giorni.', ok: 'Elimina', danger: true }) !== '__ok') return;
+  { const dn = note(ui.noteId); if (dn?.secret && Vault.plain.has(dn.id)) await Vault.persist(dn.id); snap = null; toTrash('note', dn); }
   Snd.play('del'); Vault.plain.delete(ui.noteId); S.notes = S.notes.filter(n => n.id !== ui.noteId); S.books.forEach(b => b.chapters = b.chapters.filter(id => id !== ui.noteId));
   ui.noteId = null; $('#editor').dataset.id = ''; save(); render(); go(ui.sel.type === 'book' ? 'main' : 'list');
 });
@@ -912,6 +916,108 @@ $('#paneBody').addEventListener('click', async e => {
 });
 $('#items').addEventListener('click', e => { const m = e.target.closest('[data-smood]'); if (!m) return; const d = dayInfo(dkey(), true), v = +m.dataset.smood; d.mood = d.mood === v ? undefined : v; Snd.play('link'); save(); render(); });
 NAVX.diary = item => item('stats', null, ICX.chart, 'Umore e abitudini', '');
+
+/* ---------- FOGLIO AZIONI ---------- */
+function sheet(title, items) {
+  return new Promise(res => {
+    const box = $('#sheet'); $('#shTitle').textContent = title || ''; $('#shTitle').hidden = !title;
+    $('#shItems').innerHTML = items.map(it => it.sep ? '<hr>' : `<button data-sh="${esc(it.id)}" class="${it.danger ? 'red' : ''}"${it.off ? ' disabled' : ''}>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</button>`).join('');
+    box.classList.remove('closing'); box.hidden = false; Snd.play('tap');
+    const done = v => { box.classList.add('closing'); setTimeout(() => { box.hidden = true; box.classList.remove('closing'); }, 200); box.onclick = null; res(v); };
+    box.onclick = e => { const b = e.target.closest('[data-sh]'); if (b) done(b.dataset.sh || null); else if (e.target === box) done(null); };
+  });
+}
+
+/* ---------- MODELLI ---------- */
+const DEFAULT_TPL = [
+  { id: 't-sera', name: 'Diario della sera', html: '<h2>Com’è andata oggi</h2><p><br></p><h2>Una cosa bella</h2><p><br></p><h2>Cosa ho imparato</h2><p><br></p><h2>Domani voglio…</h2><p><br></p>' },
+  { id: 't-grat', name: 'Gratitudine', html: '<h2>Oggi sono grata per</h2><ol><li><br></li><li><br></li><li><br></li></ol><h2>Una persona da ringraziare</h2><p><br></p>' },
+  { id: 't-riun', name: 'Riunione', title: 'Riunione', html: '<p><b>Data:</b> </p><p><b>Partecipanti:</b> </p><h2>Punti</h2><ul><li><br></li></ul><h2>Decisioni</h2><ul><li><br></li></ul><h2>Prossimi passi</h2><ul><li><br></li></ul>' },
+  { id: 't-idea', name: 'Idea per un progetto', html: '<h2>L’idea in una frase</h2><p><br></p><h2>Per chi è</h2><p><br></p><h2>Cosa serve</h2><ul><li><br></li></ul><h2>Primo passo</h2><p><br></p>' },
+  { id: 't-rec', name: 'Recensione libro o film', html: '<p><b>Autore o regia:</b> </p><p><b>Voto:</b> /10</p><h2>Di cosa parla</h2><p><br></p><h2>Cosa mi è rimasto</h2><p><br></p><h2>Frase preferita</h2><blockquote><br></blockquote>' },
+  { id: 't-colla', name: 'Collaborazione foto e video', html: '<p><b>Cliente o artista:</b> </p><p><b>Data e luogo:</b> </p><h2>Brief</h2><p><br></p><h2>Attrezzatura</h2><ul><li><br></li></ul><h2>Consegna</h2><p><br></p>' },
+];
+const allTpl = () => [...DEFAULT_TPL, ...(S.templates || [])];
+function applyTpl(t) {
+  const n = cur(); if (!n || isC(n)) return;
+  const empty = !strip(n.html);
+  n.html = empty ? t.html : n.html + t.html; if (!n.title && t.title) { n.title = t.title; $('#edTitle').value = t.title; }
+  ed.innerHTML = n.html; touch(); fillEditor(n); Snd.play('create');
+  const first = ed.querySelector(empty ? 'p,li' : ':scope > :last-child'); if (first) { const r = document.createRange(); r.selectNodeContents(first); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); ed.focus(); }
+}
+$('#tplStrip').addEventListener('click', async e => { const b = e.target.closest('[data-tpl]'); if (!b) return; if (b.dataset.tpl === '__more') return pickTpl(); applyTpl(allTpl().find(t => t.id === b.dataset.tpl)); });
+async function pickTpl() {
+  const mine = S.templates || [];
+  const r = await sheet('Applica un modello', [...allTpl().map(t => ({ id: t.id, label: t.name, sub: mine.includes(t) ? 'Tuo modello' : '' })), ...(mine.length ? [{ sep: 1 }, { id: '__del', label: 'Elimina un mio modello…', danger: 1 }] : [])]);
+  if (r === '__del') { const d = await sheet('Quale modello eliminare?', mine.map(t => ({ id: t.id, label: t.name, danger: 1 }))); if (d) { S.templates = mine.filter(t => t.id !== d); save(); Snd.play('del'); toast('Modello eliminato'); } return; }
+  if (r) applyTpl(allTpl().find(t => t.id === r));
+}
+async function saveTpl() {
+  const n = cur(); if (!n || !strip(n.html)) { toast('La nota è vuota'); return; }
+  const name = await dialog({ title: 'Salva come modello', input: n.title || '', ph: 'Nome del modello', ok: 'Salva' }); if (!name) return;
+  (S.templates ||= []).push({ id: uid(), name: name.trim(), title: n.day ? '' : n.title, html: n.html }); save(); Snd.play('done'); toast('Modello salvato');
+}
+
+/* ---------- VERSIONI ---------- */
+let snap = null;
+function pushVer(n, b) { if (!n || (b.html || '').length > 300000) return; (n.hist ||= []).push({ t: b.t, title: b.title, html: b.html }); if (n.hist.length > 20) n.hist.splice(0, n.hist.length - 20); }
+function snapFlush() { if (!snap) return; const n = note(snap.id); if (n && !n.secret && (n.html !== snap.html || n.title !== snap.title)) { pushVer(n, snap); save(); } snap = null; }
+function snapStart(n) { snap = n && !isC(n) && !n._secret && note(n.id) && !note(n.id).secret ? { id: n.id, title: n.title, html: n.html, t: Date.now() } : null; }
+function snapTick(n) { if (snap && snap.id === n.id && Date.now() - snap.t > 5 * 60e3) { pushVer(note(n.id), snap); snap = { id: n.id, title: n.title, html: n.html, t: Date.now() }; } }
+document.addEventListener('visibilitychange', () => { if (document.hidden) { const n = note(snap?.id); snapFlush(); if (n) snapStart(n); } });
+async function showVersions() {
+  const n = note(ui.noteId); if (!n) return;
+  if (n.secret) { toast('Le note segrete non salvano versioni'); return; }
+  snapFlush(); snapStart(n);
+  const h = (n.hist || []).slice().reverse();
+  if (!h.length) { await dialog({ title: 'Nessuna versione', text: 'Niktion salva una versione quando lasci una nota dopo averla modificata, e ogni 5 minuti mentre scrivi.', ok: 'Ok', noCancel: true }); return; }
+  const r = await sheet('Versioni precedenti', h.map((v, i) => ({ id: String(i), label: new Date(v.t).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), sub: (v.title ? v.title + ' · ' : '') + (strip(v.html).slice(0, 60) || 'vuota') })));
+  if (r == null) return; const v = h[+r];
+  if (await dialog({ title: 'Ripristinare questa versione?', text: 'Il testo attuale viene salvato a sua volta tra le versioni, quindi non perdi niente.', ok: 'Ripristina' }) !== '__ok') return;
+  pushVer(n, { t: Date.now(), title: n.title, html: n.html }); n.title = v.title; n.html = v.html; n.updated = Date.now();
+  $('#editor').dataset.id = ''; save(); render(); Snd.play('done'); toast('Versione ripristinata');
+}
+
+/* ---------- MENU ⋯ DELL'EDITOR ---------- */
+const MORE = [
+  n => ({ id: 'tpl', label: 'Applica un modello…' }),
+  n => ({ id: 'savetpl', label: 'Salva come modello' }),
+  n => ({ id: 'ver', label: 'Versioni precedenti', sub: n.secret ? 'Non disponibili per le note segrete' : `${(n.hist || []).length} salvate` }),
+];
+const MORE_ACT = { tpl: pickTpl, savetpl: saveTpl, ver: showVersions };
+$('#edMore').addEventListener('click', async () => {
+  const n = note(ui.noteId); if (!n) return;
+  const r = await sheet(n.title || 'Nota', MORE.map(f => f(n)).filter(Boolean)); if (r) MORE_ACT[r]?.(n);
+});
+
+/* ---------- ELIMINATI (cestino 30 giorni) ---------- */
+ICX.trash = '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13"/></svg>';
+const DAY = 864e5;
+function toTrash(kind, item) { (S.trash ||= []).unshift({ kind, item, at: Date.now(), books: kind === 'note' ? S.books.filter(b => b.chapters.includes(item.id)).map(b => [b.id, b.chapters.indexOf(item.id)]) : [] }); }
+function trashLabel(x) { return x.kind === 'contact' ? cName(x.item) : x.item.secret ? 'Nota segreta' : x.item.title || 'Senza titolo'; }
+PANES.trash = {
+  title: () => 'Eliminati', hideNew: true,
+  count: () => { const n = (S.trash || []).length; return n ? `${n} ${n === 1 ? 'elemento' : 'elementi'}` : ''; },
+  list() {
+    const t = S.trash || [];
+    return (t.length ? `<button class="pill trbtn" data-tr="empty">Svuota il cestino</button>` : '') + (t.map((x, i) => {
+      const left = Math.max(1, 30 - Math.floor((Date.now() - x.at) / DAY));
+      return `<div class="it trit"><h3>${x.kind === 'contact' ? '<span class="lki">' + IC.person + '</span>' : x.item.secret ? `<span class="lki">${LOCK}</span>` : ''}${esc(trashLabel(x))}</h3><div class="sn">${x.kind === 'contact' ? 'Contatto' : 'Nota'} · eliminata ${fmtDate(x.at)} · resta ${left} ${left === 1 ? 'giorno' : 'giorni'}</div>
+        <div class="trb"><button class="pill solid" data-tr="r${i}">Ripristina</button><button class="pill" data-tr="d${i}">Elimina per sempre</button></div></div>`;
+    }).join('') || '<p class="hint">Il cestino è vuoto. Le note e i contatti eliminati restano qui per 30 giorni.</p>');
+  },
+};
+$('#items').addEventListener('click', async e => {
+  const b = e.target.closest('[data-tr]'); if (!b) return; const a = b.dataset.tr, t = S.trash || [];
+  if (a === 'empty') { if (await dialog({ title: 'Svuotare il cestino?', text: `${t.length} elementi verranno eliminati per sempre. Non si può annullare.`, ok: 'Svuota', danger: true }) !== '__ok') return; S.trash = []; Snd.play('del'); }
+  else { const i = +a.slice(1), x = t[i]; if (!x) return;
+    if (a[0] === 'd') { if (await dialog({ title: 'Eliminare per sempre?', text: `“${trashLabel(x)}” non si potrà più recuperare.`, ok: 'Elimina', danger: true }) !== '__ok') return; Snd.play('del'); }
+    else { if (x.kind === 'contact') S.contacts.push(x.item); else { S.notes.unshift(x.item); x.books.forEach(([bid, idx]) => { const bk = book(bid); if (bk && !bk.chapters.includes(x.item.id)) bk.chapters.splice(Math.min(idx, bk.chapters.length), 0, x.item.id); }); if (x.item.secret && Vault.open) { try { Vault.plain.set(x.item.id, { ...(await Vault.unseal(x.item.enc)), id: x.item.id, _secret: true }); } catch (_) {} } }
+      Snd.play('done'); toast('Ripristinato'); }
+    t.splice(i, 1); }
+  save(); render();
+});
+NAVX.end = item => `<div class="grp gap">${item('trash', null, ICX.trash, 'Eliminati', (S.trash || []).length || '')}</div>`;
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
@@ -1327,6 +1433,7 @@ function render() { renderNav(); renderList(); renderMain(); }
   S = (await DB.get('state')) || sample();
   if (!S.notes) S = sample();
   if (!S.contacts) S.contacts = S.sample ? sampleContacts() : [];
+  S.trash = (S.trash || []).filter(x => Date.now() - x.at < 30 * 864e5);
   S.days ||= {}; S.habits ||= [{ id: uid(), name: 'Movimento' }, { id: uid(), name: 'Lettura' }, { id: uid(), name: 'Dormito bene' }];
   applyPrefs();
   try { navigator.storage?.persist?.(); } catch (e) {}

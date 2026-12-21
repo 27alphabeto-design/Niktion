@@ -592,3 +592,28 @@ mark.hit{background:var(--mark);border-radius:4px;padding:0 2px;animation:hit 1.
 .hbar span{display:block;height:100%;background:var(--tint-fill);border-radius:4px;transition:width .6s var(--spring)}
 .insights{display:grid;gap:8px}
 .insights p{margin:0;background:var(--bg-2);border-radius:14px;padding:12px 14px;font:15px/1.5 var(--sf)}
+
+/* ===== Foglio azioni, modelli, cestino ===== */
+.sheetwrap{place-items:end center;padding:0 10px calc(10px + var(--sab))}
+@media (min-width:761px){.sheetwrap{place-items:center}}
+.sheetbox{width:min(420px,100%);display:grid;gap:8px;animation:sheetIn .38s var(--spring)}
+.sheetwrap.closing .sheetbox{animation:sheetOut .2s ease-in forwards}
+.sheetwrap.closing{animation:fadeOut .2s forwards}
+@keyframes sheetIn{from{transform:translateY(40px);opacity:0}}
+@keyframes sheetOut{to{transform:translateY(30px);opacity:0}}
+#shItems{background:var(--glass);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);border-radius:14px;overflow:hidden;max-height:60vh;overflow-y:auto}
+#shTitle{margin:0;text-align:center;font-size:13px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.4)}
+#shItems button,.shcancel{display:block;width:100%;border:0;background:none;min-height:54px;font-size:18px;color:var(--tint);padding:8px 16px;text-align:center}
+#shItems button+button{border-top:.5px solid var(--sep)}
+#shItems button:hover{background:var(--fill)}
+#shItems button small{display:block;font-size:12px;color:var(--label-2);margin-top:2px}
+#shItems button.red{color:var(--red)}
+#shItems button:disabled{color:var(--label-2)}
+#shItems hr{border:0;height:6px;background:var(--fill);margin:0}
+.shcancel{background:var(--cell-2);border-radius:14px;font-weight:600}
+.tplstrip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 14px;max-width:740px;animation:popIn .4s var(--bounce)}
+.tplstrip span{font:600 13px var(--sf);color:var(--label-2);margin-right:4px}
+.trbtn{margin:8px 0 6px}
+.trit{pointer-events:auto}
+.trb{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.trb .pill{min-height:32px;font-size:13px}
