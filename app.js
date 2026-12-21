@@ -125,7 +125,7 @@ const DB = {
   put(k, v) { if (!this.db) return false; try { this.db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); return true; } catch (e) { return false; } },
 };
 let S, saveT;
-const save = () => { status('Salvataggio…'); clearTimeout(saveT); saveT = setTimeout(() => status(DB.put('state', S) ? 'Salvato' : 'Non salvato su questo dispositivo'), 350); };
+const save = () => { status('Salvataggio…'); $('#status').classList.remove('saved'); clearTimeout(saveT); saveT = setTimeout(() => { const ok = DB.put('state', S); status(ok ? 'Salvato' : 'Non salvato su questo dispositivo'); if (ok) $('#status').classList.add('saved'); }, 350); };
 const status = t => { $('#status').textContent = t; };
 
 /* ---------- note di esempio ---------- */
@@ -950,7 +950,7 @@ $('#paneBody').addEventListener('click', async e => {
   save(); render();
 });
 $('#items').addEventListener('click', e => { const m = e.target.closest('[data-smood]'); if (!m) return; const d = dayInfo(dkey(), true), v = +m.dataset.smood; d.mood = d.mood === v ? undefined : v; Snd.play('link'); save(); render(); });
-NAVX.diary = item => item('stats', null, ICX.chart, 'Umore e abitudini', '') + item('ask', null, ICX.spark, 'Chiedi al diario', '') + item('reminders', null, ICX.bell, 'Promemoria', rems().filter(r => !r.done && atDate(r.at) <= new Date()).length || '');
+NAVX.diary = item => item('focus', null, ICX.focus, 'Concentrazione', FT.run ? ftFmt(FT.left) : '') + item('stats', null, ICX.chart, 'Umore e abitudini', '') + item('ask', null, ICX.spark, 'Chiedi al diario', '') + item('reminders', null, ICX.bell, 'Promemoria', rems().filter(r => !r.done && atDate(r.at) <= new Date()).length || '');
 
 /* ---------- FOGLIO AZIONI ---------- */
 let shSeq = 0;
@@ -2205,6 +2205,79 @@ BLOCKS.push({ id: 'yt', label: 'Video YouTube', sub: 'Guardalo accanto agli appu
 BLOCK_CMD.yt = () => insertYT(); BLOCK_CMD.cam = () => $('#camIn').click();
 $('#camIn').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const src = await resizeImage(f); restore(); placeBlock(`<p><img src="${src}" alt="Foto"></p>`); Snd.play('done'); } catch (x) { toast(x.message); } });
 
+/* =====================================================================
+   AMBIENTI SONORI (generati in WebAudio, nessun file) + CONCENTRAZIONE
+   ===================================================================== */
+const AMB = { cur: null, nodes: [], timers: [], gain: null, vol: .5 };
+const AMBS = [['pioggia', 'Pioggia'], ['camino', 'Camino'], ['biblioteca', 'Biblioteca'], ['mare', 'Mare'], ['bianco', 'Rumore bianco'], ['rosa', 'Rumore rosa'], ['marrone', 'Rumore marrone']];
+function noiseBuf(c, kind) { const n = c.sampleRate * 3, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); let l = 0, b0 = 0, b1 = 0, b2 = 0;
+  for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1;
+    if (kind === 'brown') { l = (l + .02 * w) / 1.02; d[i] = l * 3.5; } else if (kind === 'pink') { b0 = .99765 * b0 + w * .099; b1 = .963 * b1 + w * .2965; b2 = .57 * b2 + w * 1.0526; d[i] = (b0 + b1 + b2 + w * .1848) * .2; } else d[i] = w * .5; }
+  return b; }
+function ambStop() { AMB.timers.forEach(clearInterval); AMB.timers = []; AMB.nodes.forEach(n => { try { n.stop?.(); n.disconnect(); } catch (e) {} }); AMB.nodes = []; AMB.cur = null; }
+function ambPlay(kind) {
+  ambStop(); if (!kind) return; const c = Snd.init(); if (!c) return; AMB.cur = kind;
+  AMB.gain = c.createGain(); AMB.gain.gain.value = 0; AMB.gain.connect(c.destination); AMB.gain.gain.linearRampToValueAtTime(AMB.vol * .6, c.currentTime + 1.5); AMB.nodes.push(AMB.gain);
+  const src = (type, f) => { const s = c.createBufferSource(); s.buffer = noiseBuf(c, type); s.loop = true; let node = s; if (f) { const fl = c.createBiquadFilter(); Object.assign(fl, { type: f.t }); fl.frequency.value = f.f; if (f.q) fl.Q.value = f.q; s.connect(fl); node = fl; AMB.nodes.push(fl); } const g = c.createGain(); g.gain.value = f?.g ?? 1; node.connect(g).connect(AMB.gain); s.start(); AMB.nodes.push(s, g); return g; };
+  const burst = (dur, f, v) => { const s = c.createBufferSource(); s.buffer = noiseBuf(c, 'white'); const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = 2; const g = c.createGain(), t = c.currentTime; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur); s.connect(fl).connect(g).connect(AMB.gain); s.start(t); s.stop(t + dur + .05); };
+  if (kind === 'bianco') src('white', { t: 'lowpass', f: 9000, g: .5 });
+  if (kind === 'rosa') src('pink', { t: 'lowpass', f: 8000, g: .9 });
+  if (kind === 'marrone') src('brown', { t: 'lowpass', f: 900, g: 1 });
+  if (kind === 'pioggia') { src('pink', { t: 'highpass', f: 900, g: .5 }); src('brown', { t: 'lowpass', f: 400, g: .4 }); AMB.timers.push(setInterval(() => { for (let i = 0; i < 3; i++) if (Math.random() < .7) setTimeout(() => burst(.04, 2500 + Math.random() * 3000, .05 + Math.random() * .08), Math.random() * 200); }, 220)); }
+  if (kind === 'camino') { src('brown', { t: 'lowpass', f: 300, g: 1 }); AMB.timers.push(setInterval(() => { if (Math.random() < .5) burst(.015 + Math.random() * .03, 1500 + Math.random() * 3500, .15 + Math.random() * .3); }, 140)); }
+  if (kind === 'biblioteca') { src('brown', { t: 'lowpass', f: 250, g: .7 }); src('pink', { t: 'bandpass', f: 500, q: .7, g: .08 }); AMB.timers.push(setInterval(() => { if (Math.random() < .12) burst(.35, 3000, .03); }, 1500)); }
+  if (kind === 'mare') { const g = src('brown', { t: 'lowpass', f: 700, g: .2 }); const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = .09; lg.gain.value = .8; lfo.connect(lg).connect(g.gain); lfo.start(); AMB.nodes.push(lfo, lg); src('pink', { t: 'highpass', f: 2500, g: .05 }); }
+}
+function ambVol(v) { AMB.vol = v; prefs().ambVol = v; if (AMB.gain && Snd.ctx) AMB.gain.gain.setTargetAtTime(v * .6, Snd.ctx.currentTime, .2); }
+/* timer di concentrazione */
+ICX.focus = '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6M12 2v3"/></svg>';
+const FT = { mode: 'work', left: 25 * 60, total: 25 * 60, run: false, t0: 0, iv: null, work: 25, brk: 5, rounds: 0 };
+const ftFmt = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function ftTick() {
+  const el = Math.floor((Date.now() - FT.t0) / 1000); FT.left = Math.max(0, FT.total - el);
+  $('#fcTime').textContent = ftFmt(FT.left); $('#focusChip').style.setProperty('--p', (1 - FT.left / FT.total) * 100);
+  if (ui.sel.type === 'focus' && $('#ftTime')) { $('#ftTime').textContent = ftFmt(FT.left); $('#ftRing').style.setProperty('--p', (1 - FT.left / FT.total) * 100); }
+  if (FT.left <= 0) ftDone();
+}
+function ftStart() { if (FT.run) return; FT.run = true; FT.t0 = Date.now() - (FT.total - FT.left) * 1000; FT.iv = setInterval(ftTick, 500); $('#focusChip').hidden = false; Snd.play('open'); if (prefs().ambFocus && FT.mode === 'work' && !AMB.cur) ambPlay(prefs().ambFocus); renderFocus(); }
+function ftPause() { FT.run = false; clearInterval(FT.iv); renderFocus(); Snd.play('tap'); }
+function ftReset(mode = FT.mode) { ftPause(); FT.mode = mode; FT.total = FT.left = (mode === 'work' ? FT.work : FT.brk) * 60; $('#fcTime').textContent = ftFmt(FT.left); $('#focusChip').hidden = true; renderFocus(); }
+function ftDone() {
+  clearInterval(FT.iv); FT.run = false; Snd.play('remind');
+  if (FT.mode === 'work') { FT.rounds++; const d = dayInfo(dkey(), true); d.focus = (d.focus || 0) + FT.work; save(); toast(`Sessione completata: ${FT.work} minuti di concentrazione`); try { if (Notification.permission === 'granted') new Notification('Niktion', { body: 'Sessione completata. Pausa!' }); } catch (e) {} if (prefs().ambFocus) ambStop(); }
+  else toast('Pausa finita: si riparte');
+  ftReset(FT.mode === 'work' ? 'break' : 'work'); renderFocus();
+}
+function renderFocus() { if (ui.sel.type === 'focus') renderMain(); }
+$('#focusChip').addEventListener('click', () => navTo('focus'));
+PANES.focus = {
+  title: () => 'Concentrazione', direct: true, hideNew: true, list: () => '<p class="hint left">Timer a sessioni (lavoro e pausa) con suoni d’ambiente generati sul dispositivo. I minuti finiscono nelle statistiche del giorno.</p>',
+  main(el) {
+    const p = prefs(), today = dayInfo(dkey()).focus || 0, week = lastDays(7).reduce((a, k) => a + (dayInfo(k).focus || 0), 0);
+    el.innerHTML = `<div class="mhead"><div><small>Concentrazione</small><h2>${FT.mode === 'work' ? 'Al lavoro' : 'Pausa'}</h2></div><div class="seg2" role="radiogroup">${[[25, 5], [50, 10], [15, 3]].map(([w, b]) => `<button data-ftp="${w}|${b}" role="radio" aria-checked="${FT.work === w}">${w}/${b}</button>`).join('')}</div></div>
+      <div class="ftbox"><div class="ftring${FT.run ? ' run' : ''}" id="ftRing" style="--p:${(1 - FT.left / FT.total) * 100}"><b id="ftTime">${ftFmt(FT.left)}</b><small>${FT.mode === 'work' ? 'concentrazione' : 'pausa'} · sessione ${FT.rounds + 1}</small></div>
+      <div class="ftctl"><button class="round big" data-ft="reset" aria-label="Ricomincia"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></button><button class="round play" data-ft="go" aria-label="${FT.run ? 'Pausa' : 'Avvia'}">${FT.run ? '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>'}</button><button class="round big" data-ft="skip" aria-label="Salta alla fase successiva"><svg viewBox="0 0 24 24"><path d="M5 5l10 7-10 7zM19 5v14"/></svg></button></div></div>
+      <div class="stgrid"><div class="stcard"><small>Oggi</small><b>${today}<i> min</i></b><span>di concentrazione</span></div><div class="stcard"><small>Ultimi 7 giorni</small><b>${week}<i> min</i></b><span>${(week / 60).toFixed(1).replace('.', ',')} ore</span></div></div>
+      <h3 class="mlab">Suono d’ambiente</h3><div class="ambs">${[['', 'Silenzio'], ...AMBS].map(([k, l]) => `<button class="hab${(AMB.cur || '') === k ? ' on' : ''}" data-amb="${k}">${l}</button>`).join('')}</div>
+      <label class="prate">Volume <input type="range" id="ambVol" min="0" max="1" step="0.05" value="${AMB.vol}"></label>
+      <label class="srow ftauto"><span>Avvia l’ambiente con il timer</span><input type="checkbox" class="switch" id="ambAuto" ${p.ambFocus ? 'checked' : ''}></label>
+      <p class="mnote">Su iPhone l’audio si ferma quando l’app va in secondo piano: è un limite delle web app. Il timer continua a contare.</p>`;
+  },
+};
+$('#pane').addEventListener('click', e => {
+  if (ui.sel.type !== 'focus') return; const q = x => e.target.closest(x); let b;
+  if ((b = q('[data-ft]'))) ({ go: () => FT.run ? ftPause() : ftStart(), reset: () => ftReset(), skip: () => ftReset(FT.mode === 'work' ? 'break' : 'work') })[b.dataset.ft]();
+  else if ((b = q('[data-ftp]'))) { const [w, br] = b.dataset.ftp.split('|').map(Number); FT.work = w; FT.brk = br; ftReset('work'); Snd.play('tap'); }
+  else if ((b = q('[data-amb]'))) { ambPlay(b.dataset.amb); if (prefs().ambFocus) prefs().ambFocus = b.dataset.amb || null; save(); Snd.play('tap'); renderMain(); }
+});
+$('#pane').addEventListener('change', e => { if (e.target.id === 'ambAuto') { prefs().ambFocus = e.target.checked ? (AMB.cur || 'pioggia') : null; save(); } });
+$('#pane').addEventListener('input', e => { if (e.target.id === 'ambVol') ambVol(+e.target.value); });
+CMDS.push({ id: 'focus', l: 'Timer di concentrazione', k: 'pomodoro studio focus ambiente pioggia', run: () => navTo('focus') });
+W.focus = { t: 'Concentrazione', ic: ICX.focus, body: () => `<div class="wth"><b class="wbig">${FT.run ? ftFmt(FT.left) : (dayInfo(dkey()).focus || 0) + ' min'}</b><span>${FT.run ? (FT.mode === 'work' ? 'in corso' : 'pausa') : 'oggi'}</span></div><button class="pill solid" data-hgo="focus">${FT.run ? 'Apri il timer' : 'Inizia una sessione'}</button>` };
+WDEF.splice(3, 0, ['focus', 's']);
+/* suono di apertura alla prima interazione */
+addEventListener('pointerdown', () => setTimeout(() => Snd.play('start'), 40), { once: true });
+
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
     icon: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="15" rx="2"/><path d="M8 3h11a2 2 0 012 2v12"/></svg>' },
@@ -2626,7 +2699,7 @@ function render() { document.body.dataset.sel = ui.sel.type; renderNav(); render
   if (!S.contacts) S.contacts = S.sample ? sampleContacts() : [];
   S.trash = (S.trash || []).filter(x => Date.now() - x.at < 30 * 864e5);
   S.days ||= {}; S.habits ||= [{ id: uid(), name: 'Movimento' }, { id: uid(), name: 'Lettura' }, { id: uid(), name: 'Dormito bene' }];
-  applyPrefs();
+  applyPrefs(); AMB.vol = prefs().ambVol ?? .5;
   try { navigator.storage?.persist?.(); } catch (e) {}
   ui.sel = { type: 'home', id: null }; if (window.innerWidth <= 760) document.body.dataset.view = 'main';
   render();

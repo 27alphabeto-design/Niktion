@@ -948,3 +948,29 @@ a.ts{display:inline-block;background:var(--tint-fill);color:#fff;border-radius:9
 .rem audio{width:100%;margin-top:6px;height:36px}
 .rem.doc{width:100%;border:0;background:none;text-align:left}
 .seg2 small{color:var(--label-2);font-weight:500}
+
+/* ===== Concentrazione e ambienti ===== */
+.ftbox{display:grid;justify-items:center;gap:18px;margin:10px 0 22px}
+.ftring{--p:0;width:min(260px,70vw);aspect-ratio:1;border-radius:50%;display:grid;place-content:center;justify-items:center;background:conic-gradient(var(--tint-fill) calc(var(--p)*1%),var(--fill) 0);position:relative;transition:transform var(--d3) var(--spring)}
+.ftring::before{content:"";position:absolute;inset:10px;border-radius:50%;background:var(--bg)}
+.ftring>*{position:relative}
+.ftring b{font:300 clamp(44px,9vw,64px)/1 var(--sf);font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--tint)}
+.ftring small{font:500 13px var(--sf);color:var(--label-2)}
+.ftring.run{animation:breathe 4s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.025)}}
+.ftctl{display:flex;gap:18px;align-items:center}
+.ftctl .round.play{width:72px;height:72px;background:var(--tint-fill);color:#fff}
+.ftctl .round.play svg{width:28px;height:28px;fill:currentColor}
+.ftctl .round.big svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ambs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+#pane .prate{color:var(--label-2);margin:8px 0}
+.ftauto{background:var(--bg-2);border-radius:12px;margin-top:8px}
+.focuschip{--p:0;position:fixed;z-index:40;left:14px;bottom:calc(14px + var(--sab));display:flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:6px 14px 6px 6px;background:var(--tint-fill);color:#fff;font:600 15px var(--sf);font-variant-numeric:tabular-nums;box-shadow:0 8px 24px rgba(46,26,16,.35);animation:toastIn var(--d3) var(--bounce)}
+.fcring{width:26px;height:26px;border-radius:50%;background:conic-gradient(#D6A86C calc(var(--p)*1%),rgba(255,255,255,.25) 0)}
+@media (max-width:760px){.focuschip{bottom:calc(70px + var(--sab))}}
+/* feedback di salvataggio */
+.status.saved::before{content:"✓ ";color:#2F8F4E;font-weight:700;animation:popIn var(--d2) var(--bounce)}
+/* cartelle che si aprono, selezione */
+.ni.on>svg{animation:niPop var(--d3) var(--bounce)}
+@keyframes niPop{40%{transform:scale(1.25) rotate(-6deg)}}
+.ni{transition:background-color var(--d2) var(--e-std),transform var(--d1)}
