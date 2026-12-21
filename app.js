@@ -185,16 +185,19 @@ const IC = {
   folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>',
   book: '<svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/></svg>',
 };
+const NAVX = { diary: () => '', end: () => '' };
 function renderNav() {
   const on = (t, id) => ui.sel.type === t && (id == null || ui.sel.id === id) ? ' on' : '';
   const item = (t, id, icon, name, ct) => `<div class="ni${on(t, id)}" role="button" tabindex="0" data-t="${t}" data-id="${id || ''}">${icon}<span class="nm">${esc(name)}</span><span class="ct">${ct}</span>${id ? `<button class="ed" data-edit="${t}" data-id="${id}" aria-label="Modifica ${esc(name)}">${SV.more}</button>` : ''}</div>`;
   $('#nav').innerHTML =
-    `<div class="grp">${item('all', null, IC.all, 'Tutte le note', S.notes.length)}</div>` +
+    `<div class="nh">Diario</div><div class="grp">${item('today', null, ICX.sun, 'Oggi', '')}${item('journal', null, ICX.cal, 'Diario', S.notes.filter(n => n.day).length)}${NAVX.diary()}</div>` +
+    `<div class="grp gap">${item('all', null, IC.all, 'Tutte le note', S.notes.length)}</div>` +
     `<div class="nh">Rubrica</div><div class="grp">${item('contacts', null, IC.person, 'Contatti', S.contacts.length)}</div>` +
     `<div class="nh">Cartelle<button id="addFolder" aria-label="Nuova cartella" title="Nuova cartella">${SV.plus}</button></div>` +
     (S.folders.length ? `<div class="grp">${S.folders.map(f => item('folder', f.id, IC.folder, f.name, S.notes.filter(n => n.folderId === f.id).length)).join('')}</div>` : '<p class="sidehint">Nessuna cartella</p>') +
     `<div class="nh">Libri<button id="addBook" aria-label="Nuovo libro" title="Nuovo libro">${SV.plus}</button></div>` +
-    (S.books.length ? `<div class="grp">${S.books.map(b => item('book', b.id, IC.book, b.title, b.chapters.length)).join('')}</div>` : '<p class="sidehint">Un libro unisce più note in un unico testo a capitoli.</p>');
+    (S.books.length ? `<div class="grp">${S.books.map(b => item('book', b.id, IC.book, b.title, b.chapters.length)).join('')}</div>` : '<p class="sidehint">Un libro unisce più note in un unico testo a capitoli.</p>') + NAVX.end(item);
+  renderNav.item = item;
 }
 $('#nav').addEventListener('click', async e => {
   if (e.target.closest('#addFolder')) return newFolder();
@@ -202,13 +205,15 @@ $('#nav').addEventListener('click', async e => {
   const ed = e.target.closest('[data-edit]');
   if (ed) { e.stopPropagation(); return ed.dataset.edit === 'folder' ? editFolder(ed.dataset.id) : editBook(ed.dataset.id); }
   const it = e.target.closest('.ni'); if (!it) return;
+  if (it.dataset.t === 'today') { openDay(dkey()); Snd.play('open'); return; }
   ui.sel = { type: it.dataset.t, id: it.dataset.id || null };
   ui.noteId = null; ui.q = ''; $('#q').value = ''; ui.bookTab = 'read';
   if (window.innerWidth > 760) {
     if (ui.sel.type === 'contacts') ui.contactId = sortC()[0]?.id || null;
+    else if (PANES[ui.sel.type]) ui.noteId = PANES[ui.sel.type].first?.() || null;
     else if (ui.sel.type !== 'book') { const first = visibleNotes()[0]; ui.noteId = first ? first.id : null; }
   }
-  Snd.play('tap'); render(); go('list');
+  Snd.play('tap'); render(); go(PANES[ui.sel.type]?.direct && window.innerWidth <= 760 ? 'main' : 'list');
 });
 $('#nav').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('ni')) e.target.click(); });
 
@@ -290,6 +295,8 @@ function renderList() {
   $('#newNote').title = $('#newNote').ariaLabel = $('#newNote2').ariaLabel = ui.sel.type === 'book' ? 'Nuovo capitolo' : ui.sel.type === 'contacts' ? 'Nuovo contatto' : 'Nuova nota';
   $('#q').placeholder = ui.sel.type === 'contacts' ? 'Cerca contatti e note' : 'Cerca in note e contatti';
   let h = '';
+  const P = !q && PANES[ui.sel.type];
+  if (P) { $('#ltitle').textContent = P.title(); $('#newNote').title = $('#newNote').ariaLabel = P.newLabel || 'Nuova nota'; $('#items').innerHTML = P.list ? P.list() : ''; $('#lockNow').hidden = !Vault.open; $('#lcount').textContent = P.count?.() || ''; P.after?.(); return; }
   if (q) {
     const hits = S.notes.filter(n => !n.secret && (n.title + ' ' + strip(n.html) + ' ' + n.files.map(f => f.name).join(' ')).toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
     const bh = S.books.filter(b => b.title.toLowerCase().includes(q));
@@ -345,6 +352,7 @@ $('#items').addEventListener('dragend', () => { dragI = null; renderList(); });
 
 /* nuova nota */
 $('#newNote').addEventListener('click', () => {
+  if (!ui.q && PANES[ui.sel.type]?.onNew) return PANES[ui.sel.type].onNew();
   if (ui.sel.type === 'contacts') {
     const c = { id: uid(), first: '', last: '', stage: '', phone: '', email: '', web: '', html: '', files: [], created: Date.now(), updated: Date.now() };
     S.contacts.push(c); ui.q = ''; $('#q').value = ''; save(); openContact(c.id, true); Snd.play('create'); setTimeout(() => $('#cFirst').focus(), 60); return;
@@ -361,6 +369,14 @@ function openContact(id, quiet) { if (!quiet && ui.contactId !== id) Snd.play('o
 /* ---------- colonna 3 ---------- */
 let lastMain = '';
 function renderMain() {
+  const PM = PANES[ui.sel.type];
+  if (PM?.main && !ui.noteId) {
+    ['#lockv', '#empty', '#reader', '#editor'].forEach(x => $(x).hidden = true); $('#pane').hidden = false; $('#paneTitle').textContent = PM.title(); $('#paneTools').innerHTML = '';
+    $('#paneBack span').textContent = PM.direct ? 'Menu' : 'Indietro'; PM.main($('#paneBody'));
+    const key = 'p' + ui.sel.type + (ui.sel.id || ''); if (key !== lastMain) { lastMain = key; const el = $('#paneBody'); el.scrollTop = 0; el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
+    return;
+  }
+  $('#pane').hidden = true;
   const showBook = ui.sel.type === 'book' && !ui.noteId;
   const sn = ui.sel.type !== 'contacts' && ui.noteId && note(ui.noteId);
   const locked = !showBook && !!sn && sn.secret && !Vault.plain.has(sn.id);
@@ -776,6 +792,59 @@ $('#splash').addEventListener('animationend', e => { if (e.animationName === 'sp
 /* =====================================================================
    MAGIE DEI LIBRI: flash card, quiz, assistente AI, ascolta, segnalibro
    ===================================================================== */
+/* =====================================================================
+   SEZIONI SPECIALI (PANES) + DIARIO
+   PANES[type] = { title(), list()?, after()?, main(el)?, direct?, first()?, onNew()?, newLabel? }
+   ===================================================================== */
+const PANES = {};
+const dkey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const kdate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const cap = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+const dayTitle = k => cap(kdate(k).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
+const ICX = {
+  sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  cal: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  left: '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
+  right: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+};
+ui.calMonth = dkey().slice(0, 7);
+function dayNote(k, create) {
+  let n = S.notes.find(x => x.day === k);
+  if (!n && create) { const t = Date.now(); n = { id: uid(), title: dayTitle(k), html: '', folderId: null, files: [], day: k, created: t, updated: t }; S.notes.unshift(n); S.sample = false; save(); Snd.play('create'); }
+  return n;
+}
+function openDay(k) { ui.sel = { type: 'journal', id: null }; ui.calMonth = k.slice(0, 7); ui.q = ''; $('#q').value = ''; const n = dayNote(k, true); openNote(n.id, true); }
+function calHTML() {
+  const [y, m] = ui.calMonth.split('-').map(Number), first = new Date(y, m - 1, 1), off = (first.getDay() + 6) % 7, n = new Date(y, m, 0).getDate(), t = dkey(), cd = note(ui.noteId)?.day;
+  let c = '<span></span>'.repeat(off);
+  for (let d = 1; d <= n; d++) {
+    const k = `${ui.calMonth}-${String(d).padStart(2, '0')}`, has = S.notes.some(x => x.day === k), info = (S.days || {})[k] || {}, mood = info.mood;
+    c += `<button class="cd${has ? ' has' : ''}${k === t ? ' td' : ''}${k === cd ? ' sel' : ''}${info.thumb ? ' ph' : ''}" data-day="${k}"${mood ? ` style="--m:${MOODS[mood - 1].c}"` : ''}${info.thumb ? ` style="background-image:url(${info.thumb})"` : ''} aria-label="${d}${has ? ', scritto' : ''}${mood ? ', umore ' + MOODS[mood - 1].l : ''}"><span>${d}</span>${mood ? '<i class="md"></i>' : has ? '<i></i>' : ''}</button>`;
+  }
+  return `<div class="cal"><div class="calh"><button class="mv" data-cal="-1" aria-label="Mese precedente">${ICX.left}</button><b>${cap(first.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }))}</b><button class="mv" data-cal="1" aria-label="Mese successivo">${ICX.right}</button></div>
+    <div class="calw">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span>${x}</span>`).join('')}</div><div class="calg">${c}</div>
+    ${ui.calMonth !== t.slice(0, 7) ? '<button class="pill caltd" data-cal="0">Torna a oggi</button>' : ''}</div>`;
+}
+PANES.journal = {
+  title: () => 'Diario', newLabel: 'Pagina di oggi', onNew: () => openDay(dkey()),
+  first: () => dayNote(dkey())?.id || null,
+  count: () => { const n = S.notes.filter(x => x.day).length; return `${n} ${n === 1 ? 'pagina' : 'pagine'}`; },
+  list() {
+    const t = dkey(), ago = S.notes.filter(n => n.day && n.day.slice(5) === t.slice(5) && n.day < t).sort((a, b) => b.day.localeCompare(a.day));
+    const month = S.notes.filter(n => n.day && n.day.startsWith(ui.calMonth)).sort((a, b) => b.day.localeCompare(a.day));
+    return calHTML() +
+      `<h3 class="lsec">Un anno fa oggi</h3>` + (ago.length ? ago.map(n => noteItem(n, '').replace('<h3>', `<h3><span class="yr">${t.slice(0, 4) - n.day.slice(0, 4) === 1 ? '1 anno fa' : (t.slice(0, 4) - n.day.slice(0, 4)) + ' anni fa'}</span> `)).join('') : '<p class="hint left">Nessun ricordo per questa data, per ora. Tra un anno qui ritroverai la pagina di oggi.</p>') +
+      `<h3 class="lsec">${cap(kdate(ui.calMonth + '-01').toLocaleDateString('it-IT', { month: 'long' }))}</h3>` + (month.map(n => noteItem(n, '')).join('') || '<p class="hint left">Nessuna pagina in questo mese.</p>');
+  },
+};
+$('#items').addEventListener('click', e => {
+  const d = e.target.closest('[data-day]'); if (d) { openDay(d.dataset.day); Snd.play('open'); return; }
+  const c = e.target.closest('[data-cal]'); if (!c) return;
+  const v = +c.dataset.cal; if (!v) ui.calMonth = dkey().slice(0, 7); else { const [y, m] = ui.calMonth.split('-').map(Number), x = new Date(y, m - 1 + v, 1); ui.calMonth = dkey(x).slice(0, 7); }
+  Snd.play('move'); renderList(); $('#items .cal')?.classList.add(v < 0 ? 'in-l' : 'in-r');
+});
+$('#paneBack').addEventListener('click', () => go(PANES[ui.sel.type]?.direct ? 'side' : 'list'));
+
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
     icon: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="15" rx="2"/><path d="M8 3h11a2 2 0 012 2v12"/></svg>' },
