@@ -448,7 +448,7 @@ function fillEditor(n) {
   if ($('#editor').dataset.id !== n.id) {
     snapFlush(); snapStart(n);
     ed.innerHTML = n.html; normalizeTop(); bh.hidden = true; bhBlock = null; $('#editor').dataset.id = n.id; status(''); $('.paper').scrollTop = 0; closeAc();
-    if (c) ['first', 'last', 'stage', 'phone', 'email', 'web'].forEach(k => { $('#c' + k[0].toUpperCase() + k.slice(1)).value = n[k] || ''; });
+    if (c) ['first', 'last', 'stage', 'phone', 'email', 'web', 'birthday'].forEach(k => { $('#c' + k[0].toUpperCase() + k.slice(1)).value = n[k] || ''; });
     else $('#edTitle').value = n.title;
   }
   refreshLinks(ed);
@@ -490,7 +490,7 @@ function fillContactHead(c) {
   set('#qaMail', c.email && 'mailto:' + c.email);
   set('#qaWeb', webUrl(c.web));
 }
-['first', 'last', 'stage', 'phone', 'email', 'web'].forEach(k => $('#c' + k[0].toUpperCase() + k.slice(1)).addEventListener('input', e => {
+['first', 'last', 'stage', 'phone', 'email', 'web', 'birthday'].forEach(k => $('#c' + k[0].toUpperCase() + k.slice(1)).addEventListener('input', e => {
   const c = cur(); if (!isC(c)) return; c[k] = e.target.value; touch(); fillContactHead(c); renderNav();
 }));
 
@@ -667,7 +667,7 @@ function dialog(o) {
   return new Promise(res => {
     const box = $('#dlg'); $('#dlgTitle').textContent = o.title; $('#dlgText').textContent = o.text || '';
     const inp = $('#dlgInput'), sel = $('#dlgSelect');
-    inp.hidden = o.input == null; inp.value = o.input || ''; inp.placeholder = o.ph || ''; inp.type = o.password ? 'password' : 'text'; inp.autocomplete = 'off';
+    inp.hidden = o.input == null; inp.value = o.input || ''; inp.placeholder = o.ph || ''; inp.type = o.password ? 'password' : (o.type || 'text'); inp.autocomplete = 'off';
     sel.hidden = !o.select; if (o.select) sel.innerHTML = o.select.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
     $('#dlgBtns').innerHTML = (o.del ? `<button type="button" class="del" data-r="del">${esc(o.del)}</button>` : '') + (o.noCancel ? '' : '<button type="button" data-r="no">Annulla</button>') + `<button type="submit" class="ok${o.danger ? ' red' : ''}">${esc(o.ok || 'Ok')}</button>`;
     box.classList.remove('closing'); box.hidden = false; setTimeout(() => (o.input != null ? inp : o.select ? sel : $('.dbtns .ok')).focus(), 30);
@@ -931,7 +931,7 @@ $('#paneBody').addEventListener('click', async e => {
   save(); render();
 });
 $('#items').addEventListener('click', e => { const m = e.target.closest('[data-smood]'); if (!m) return; const d = dayInfo(dkey(), true), v = +m.dataset.smood; d.mood = d.mood === v ? undefined : v; Snd.play('link'); save(); render(); });
-NAVX.diary = item => item('stats', null, ICX.chart, 'Umore e abitudini', '');
+NAVX.diary = item => item('stats', null, ICX.chart, 'Umore e abitudini', '') + item('reminders', null, ICX.bell, 'Promemoria', rems().filter(r => !r.done && atDate(r.at) <= new Date()).length || '');
 
 /* ---------- FOGLIO AZIONI ---------- */
 function sheet(title, items) {
@@ -1328,6 +1328,94 @@ document.addEventListener('dragstart', e => { const c = e.target.closest?.('.kca
 document.addEventListener('dragover', e => { const col = e.target.closest?.('.kcol'); if (!col || !kDrag) return; e.preventDefault(); document.querySelectorAll('.kcol.over').forEach(x => x.classList.remove('over')); col.classList.add('over'); });
 document.addEventListener('drop', e => { const col = e.target.closest?.('.kcol'); if (!col || !kDrag) return; e.preventDefault(); const d = curDb(), sp = statusProp(d), r = d.rows.find(x => x.id === kDrag); kDrag = null; if (!r) return; if (col.dataset.kcol) r.c[sp.id] = col.dataset.kcol; else delete r.c[sp.id]; save(); Snd.play('move'); renderMain(); renderList(); });
 document.addEventListener('dragend', () => { kDrag = null; document.querySelectorAll('.kcol.over,.kcard.drag').forEach(x => x.classList.remove('over', 'drag')); });
+
+/* ---------- FILE DA SALVARE O CONDIVIDERE ---------- */
+async function saveFile(name, data, type) {
+  const file = new File([data], name, { type });
+  try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; } } catch (e) { if (e.name === 'AbortError') return false; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); return true;
+}
+
+/* ---------- PROMEMORIA ---------- */
+ICX.bell = '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20a2 2 0 004 0"/></svg>';
+const REP = [['none', 'Una volta'], ['daily', 'Ogni giorno'], ['weekly', 'Ogni settimana'], ['monthly', 'Ogni mese'], ['yearly', 'Ogni anno']];
+const rems = () => (S.reminders ||= []);
+const atDate = at => { const [d, t] = at.split('T'), [y, m, dd] = d.split('-').map(Number), [h, mi] = (t || '09:00').split(':').map(Number); return new Date(y, m - 1, dd, h, mi); };
+const toAt = d => dkey(d) + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+function nextAt(r) { const d = atDate(r.at); ({ daily: () => d.setDate(d.getDate() + 1), weekly: () => d.setDate(d.getDate() + 7), monthly: () => d.setMonth(d.getMonth() + 1), yearly: () => d.setFullYear(d.getFullYear() + 1) })[r.repeat]?.(); return toAt(d); }
+const whenLabel = at => { const d = atDate(at), t = dkey(), k = dkey(d), tm = new Date(); tm.setDate(tm.getDate() + 1);
+  return (k === t ? 'Oggi' : k === dkey(tm) ? 'Domani' : cap(d.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }))) + ', ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); };
+function birthdays() {
+  const now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return S.contacts.filter(c => c.birthday).map(c => { const [y, m, d] = c.birthday.split('-').map(Number); let nx = new Date(t0.getFullYear(), m - 1, d); if (nx < t0) nx.setFullYear(nx.getFullYear() + 1);
+    return { c, nx, age: y > 1900 ? nx.getFullYear() - y : null, days: Math.round((nx - t0) / DAY) }; }).sort((a, b) => a.nx - b.nx);
+}
+async function newReminder(n) {
+  const title = await dialog({ title: 'Nuovo promemoria', input: n ? (titleOf(n) || '') : '', ph: 'Cosa devo ricordarti?', ok: 'Avanti' }); if (!title) return;
+  const d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0);
+  const at = await dialog({ title: 'Quando?', input: toAt(d), type: 'datetime-local', ok: 'Avanti' }); if (!at) return;
+  const rep = await sheet('Ripeti', REP.map(([id, label]) => ({ id, label }))); if (!rep) return;
+  rems().push({ id: uid(), title: title.trim(), at, repeat: rep, noteId: n?.id || null, done: false }); save(); Snd.play('create'); toast('Promemoria impostato: ' + whenLabel(at)); render();
+}
+function remIcs(list, bdays) {
+  const e = t => String(t).replace(/\\/g, '\\\\').replace(/[,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const RR = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' };
+  const ev = list.map(r => ['BEGIN:VEVENT', `UID:${r.id}@niktion`, `DTSTAMP:${stamp}`, `DTSTART:${r.at.replace(/[-:]/g, '')}00`, 'DURATION:PT15M', `SUMMARY:${e(r.title)}`, ...(RR[r.repeat] ? [`RRULE:FREQ=${RR[r.repeat]}`] : []), 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e(r.title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT']);
+  const bd = (bdays || []).map(b => ['BEGIN:VEVENT', `UID:bday-${b.c.id}@niktion`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${b.c.birthday.replace(/-/g, '')}`, 'RRULE:FREQ=YEARLY', `SUMMARY:${e('Compleanno di ' + cName(b.c))}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e('Compleanno di ' + cName(b.c))}`, 'TRIGGER:PT9H', 'END:VALARM', 'END:VEVENT']);
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Niktion//IT', 'CALSCALE:GREGORIAN', ...ev.flat(), ...bd.flat(), 'END:VCALENDAR'].join('\r\n');
+}
+function remItem(r) {
+  const late = !r.done && atDate(r.at) < new Date();
+  return `<div class="rem${r.done ? ' done' : ''}${late ? ' late' : ''}"><button class="rck" data-rem="done" data-id="${r.id}" aria-label="${r.done ? 'Segna da fare' : 'Segna come fatto'}"></button>
+    <div class="rtx"><b>${esc(r.title)}</b><small>${whenLabel(r.at)}${r.repeat !== 'none' ? ' · ' + REP.find(x => x[0] === r.repeat)[1].toLowerCase() : ''}${late ? ' · scaduto' : ''}</small></div>
+    ${r.noteId && note(r.noteId) ? `<button class="mv" data-rem="open" data-id="${r.id}" aria-label="Apri la nota">${SV.doc}</button>` : ''}
+    <button class="mv" data-rem="ics" data-id="${r.id}" aria-label="Aggiungi al Calendario">${ICX.cal}</button><button class="mv x" data-rem="del" data-id="${r.id}" aria-label="Elimina">${SV.x}</button></div>`;
+}
+PANES.reminders = {
+  title: () => 'Promemoria', direct: true, newLabel: 'Nuovo promemoria', onNew: () => newReminder(),
+  count: () => { const n = rems().filter(r => !r.done).length; return n ? `${n} da fare` : ''; },
+  list() { const open = rems().filter(r => !r.done).sort((a, b) => a.at.localeCompare(b.at)); return open.map(r => `<div class="it"><h3>${esc(r.title)}</h3><div class="sn">${whenLabel(r.at)}</div></div>`).join('') || '<p class="hint">Nessun promemoria in programma.</p>'; },
+  main(el) {
+    const all = rems().slice().sort((a, b) => a.at.localeCompare(b.at)), now = new Date(), t = dkey();
+    const late = all.filter(r => !r.done && atDate(r.at) < now), today = all.filter(r => !r.done && atDate(r.at) >= now && r.at.startsWith(t)), next = all.filter(r => !r.done && atDate(r.at) >= now && !r.at.startsWith(t)), done = all.filter(r => r.done).slice(-10).reverse();
+    const bd = birthdays();
+    $('#paneTools').innerHTML = `<button class="pill" data-rem="icsall">Esporta in Calendario</button><button class="pill solid" data-rem="new">+ Nuovo</button>`;
+    const sec = (l, a) => a.length ? `<h3 class="mlab">${l}</h3><div class="rems">${a.map(remItem).join('')}</div>` : '';
+    el.innerHTML = `<div class="mhead"><div><small>Promemoria</small><h2>Da ricordare</h2></div></div>
+      ${'Notification' in window && Notification.permission === 'default' ? '<div class="aistat"><span>Ricevi un avviso quando arriva l’ora, mentre Niktion è aperta.</span><button class="pill solid" data-rem="perm">Attiva</button></div>' : ''}
+      ${sec('Scaduti', late)}${sec('Oggi', today)}${sec('Prossimi', next)}
+      ${!late.length && !today.length && !next.length ? '<div class="mempty">Nessun promemoria in programma. Creane uno qui o dal menu ⋯ di una nota.</div>' : ''}
+      ${bd.length ? `<h3 class="mlab">Compleanni</h3><div class="rems">${bd.slice(0, 12).map(b => `<div class="rem bd"><span class="avatar sm">${esc(initials(b.c))}</span><div class="rtx"><b>${esc(cName(b.c))}</b><small>${b.days === 0 ? 'Oggi!' : b.days === 1 ? 'Domani' : cap(b.nx.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'long' }))}${b.age ? ' · compie ' + b.age + ' anni' : ''}</small></div></div>`).join('')}</div>` : '<p class="mnote">Aggiungi il compleanno nelle schede dei contatti: comparirà qui e potrai esportarlo nel Calendario.</p>'}
+      ${sec('Completati di recente', done)}
+      <p class="mnote">Gli avvisi arrivano mentre l’app è aperta. Per essere avvisata anche ad app chiusa, usa “Esporta in Calendario”: il file .ics si apre con Calendario o Promemoria di Apple.</p>`;
+  },
+};
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-rem]'); if (!b || ui.sel.type !== 'reminders') return; const a = b.dataset.rem, r = rems().find(x => x.id === b.dataset.id);
+  if (a === 'new') return newReminder();
+  if (a === 'perm') { try { await Notification.requestPermission(); } catch (_) {} renderMain(); return; }
+  if (a === 'icsall') { await saveFile('Niktion-promemoria.ics', remIcs(rems().filter(x => !x.done), birthdays()), 'text/calendar'); Snd.play('done'); return; }
+  if (!r) return;
+  if (a === 'done') { if (!r.done && r.repeat !== 'none') { r.at = nextAt(r); r.notified = false; toast('Fatto. Prossimo: ' + whenLabel(r.at)); } else r.done = !r.done; Snd.play(r.done || r.repeat !== 'none' ? 'done' : 'tap'); }
+  else if (a === 'del') { S.reminders = rems().filter(x => x !== r); Snd.play('del'); }
+  else if (a === 'open') { ui.sel = { type: 'all' }; openNote(r.noteId); return; }
+  else if (a === 'ics') { await saveFile(r.title.replace(/[^\p{L}\d ]/gu, '').slice(0, 40) + '.ics', remIcs([r]), 'text/calendar'); Snd.play('done'); return; }
+  save(); render();
+});
+function checkReminders() {
+  if (!S) return; const now = new Date(); let fired = 0;
+  rems().forEach(r => { if (r.done || r.notified || atDate(r.at) > now) return; r.notified = true; fired++;
+    toast('Promemoria: ' + r.title); Snd.play('done');
+    try { if ('Notification' in window && Notification.permission === 'granted') new Notification('Niktion', { body: r.title, icon: 'icon-192.png', tag: r.id }); } catch (_) {} });
+  if (fired) { save(); if (ui.sel.type === 'reminders') renderMain(); renderNav(); }
+  const late = rems().filter(r => !r.done && atDate(r.at) <= now).length;
+  try { late ? navigator.setAppBadge?.(late) : navigator.clearAppBadge?.(); } catch (_) {}
+}
+setInterval(checkReminders, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
+MORE.push(n => ({ id: 'rem', label: 'Aggiungi un promemoria…' }));
+MORE_ACT.rem = n => newReminder(n);
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
@@ -1749,7 +1837,7 @@ function render() { renderNav(); renderList(); renderMain(); }
   try { navigator.storage?.persist?.(); } catch (e) {}
   const first = visibleNotes()[0];
   if (first && window.innerWidth > 760) ui.noteId = first.id;
-  render();
+  render(); checkReminders();
   if ('serviceWorker' in navigator && location.protocol === 'https:') { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {} }
 })();
 }
