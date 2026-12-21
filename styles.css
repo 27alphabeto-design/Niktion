@@ -741,3 +741,5 @@ figure.memo figcaption{font:12px var(--sf);color:var(--label-2)}
 .dphoto{width:120px;height:90px;object-fit:cover;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,.15)}
 .dpb{display:flex;flex-direction:column;gap:6px}
 .dpb .pill{min-height:30px;font-size:13px}
+.lkbox .lkpk{background:var(--fill);color:var(--tint);display:flex;align-items:center;justify-content:center;gap:8px}
+.lkpk svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

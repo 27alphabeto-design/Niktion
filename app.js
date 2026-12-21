@@ -389,7 +389,7 @@ function renderMain() {
   const locked = !showBook && !!sn && sn.secret && !Vault.plain.has(sn.id);
   const n = !showBook && !locked && cur();
   $('#lockv').hidden = !locked;
-  if (locked) { $('#lkErr').textContent = ''; $('#lkPw').value = ''; }
+  if (locked) { $('#lkErr').textContent = ''; $('#lkPw').value = ''; $('#lkPk').hidden = !S.vault?.pk; }
   $('#empty').hidden = showBook || !!n || locked;
   $('#reader').hidden = !showBook;
   $('#editor').hidden = showBook || !n;
@@ -697,6 +697,7 @@ async function askNewPassword(title) {
 async function ensureVault() {
   if (Vault.open) return true;
   if (!S.vault) { const pw = await askNewPassword('Scegli la password delle note segrete'); if (!pw) return false; toast('Creo la chiave…'); await Vault.create(pw); Snd.play('done'); return true; }
+  if (S.vault.pk && await unlockPk()) return true;
   const pw = await dialog({ title: 'Sblocca le note segrete', input: '', password: true, ph: 'Password', ok: 'Sblocca' });
   if (!pw) return false;
   if (await Vault.unlock(pw)) { Snd.play('link'); render(); return true; }
@@ -749,7 +750,7 @@ function applyPrefs() {
   document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-checked', b.dataset.themeSet === p.theme));
   $('#setSound').checked = Snd.on;
   $('#secInfo').textContent = !S.vault ? 'Nessuna password impostata. Crea una nota segreta per sceglierla.' : Vault.open ? 'Sbloccate. Si bloccano da sole quando esci dall’app o dopo 5 minuti.' : 'Bloccate.';
-  $('#secLock').hidden = !Vault.open; $('#secPw').hidden = !S.vault;
+  $('#secLock').hidden = !Vault.open; $('#secPw').hidden = $('#secPk').hidden = !S.vault; $('#secPk').textContent = S.vault?.pk ? 'Disattiva Face ID / Touch ID' : 'Sblocco con Face ID o Touch ID';
   $('#bkInfo').textContent = p.lastBackup ? 'Ultimo backup: ' + new Date(p.lastBackup).toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Nessun backup ancora. Salva il file su iCloud Drive o in un posto sicuro.';
 }
 const setBox = $('#set');
@@ -770,7 +771,7 @@ $('#secPw').addEventListener('click', async () => {
   const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 600000, key = await Vault.derive(pw, salt, iter);
   for (const n of S.notes.filter(n => n.secret)) { const p = Vault.plain.get(n.id); if (p) n.enc = await Vault.seal({ title: p.title, html: p.html, files: p.files }, key); }
   S.vault = { v: 1, salt: toB64(salt), iter, check: await Vault.seal({ ok: 'niktion' }, key) };
-  Vault.key = key; save(); Snd.play('done'); toast('Password cambiata');
+  Vault.key = key; save(); Snd.play('done'); toast('Password cambiata. Se usavi Face ID, riattivalo nelle Impostazioni');
 });
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 $('#bkExport').addEventListener('click', async () => {
@@ -1549,6 +1550,53 @@ document.addEventListener('click', e => {
   if (c.dataset.q) setTimeout(() => { const m = highlight(ed, c.dataset.q); if (m && m.tagName === 'MARK') { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => { m.replaceWith(...m.childNodes); }, 3000); } }, 120);
 }, true);
 $('#qaAsk').addEventListener('click', () => { const c = cur(); if (!isC(c)) return; ui.sel = { type: 'ask', id: null }; ui.noteId = null; render(); go('main'); askDiary('Fammi una sintesi su ' + cName(c)); });
+
+/* ---------- FACE ID / TOUCH ID (passkey con estensione PRF) ----------
+   La chiave delle note segrete viene avvolta con un segreto che solo la passkey del dispositivo
+   può ricreare. La password resta sempre valida come riserva. */
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+Object.assign(Vault, {
+  async rawKey(pw) { const v = S.vault, base = await crypto.subtle.importKey('raw', TE.encode(pw), 'PBKDF2', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: fromB64(v.salt), iterations: v.iter, hash: 'SHA-256' }, base, 256)); },
+  async useKey(key) {
+    try { if ((await this.unseal(S.vault.check, key)).ok !== 'niktion') return false; } catch (e) { return false; }
+    this.key = key; this.plain.clear();
+    for (const n of S.notes.filter(n => n.secret && n.enc)) { try { this.plain.set(n.id, { ...(await this.unseal(n.enc)), id: n.id, _secret: true }); } catch (e) {} }
+    this.poke(); return true;
+  },
+});
+const pkOk = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+async function prfGet(pk) {
+  const a = await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: fromB64(pk.id) }], userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: fromB64(pk.salt) } } } } });
+  const out = a.getClientExtensionResults().prf?.results?.first; if (!out) throw new Error('prf');
+  return crypto.subtle.importKey('raw', out, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+async function enablePk() {
+  if (!pkOk()) { await dialog({ title: 'Non disponibile qui', text: 'Lo sblocco con Face ID o Touch ID funziona nell’app installata (Safari su iPhone o Mac aggiornati).', ok: 'Ok', noCancel: true }); return; }
+  const pw = await dialog({ title: 'Conferma la password', text: 'Serve una volta per collegare Face ID o Touch ID alle note segrete.', input: '', password: true, ph: 'Password delle note segrete', ok: 'Avanti' }); if (!pw) return;
+  toast('Verifico…'); const raw = await Vault.rawKey(pw), key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  try { if ((await Vault.unseal(S.vault.check, key)).ok !== 'niktion') throw 0; } catch (e) { Snd.play('err'); toast('Password errata'); return; }
+  try {
+    const salt = rnd(32), cred = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { name: 'Niktion' }, user: { id: rnd(16), name: 'Note segrete', displayName: 'Niktion · note segrete' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' }, timeout: 60000, extensions: { prf: { eval: { first: salt } } } } });
+    const ext = cred.getClientExtensionResults(); if (ext.prf && ext.prf.enabled === false) throw new Error('prf');
+    const pk = { id: toB64(cred.rawId), salt: toB64(salt) };
+    let out = ext.prf?.results?.first, wk = out ? await crypto.subtle.importKey('raw', out, 'AES-GCM', false, ['encrypt', 'decrypt']) : await prfGet(pk);
+    const iv = rnd(12); pk.iv = toB64(iv); pk.ct = toB64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wk, raw));
+    S.vault.pk = pk; save(); await Vault.useKey(key); Snd.play('done'); toast('Face ID / Touch ID attivo per le note segrete'); applyPrefs(); render();
+  } catch (e) { Snd.play('err'); await dialog({ title: 'Attivazione non riuscita', text: e.name === 'NotAllowedError' ? 'Operazione annullata o non consentita.' : 'Questo dispositivo o browser non supporta lo sblocco con passkey per le web app. Continua a usare la password: funziona sempre.', ok: 'Ok', noCancel: true }); }
+}
+async function unlockPk() {
+  const pk = S.vault?.pk; if (!pk || !pkOk()) return false;
+  try { const wk = await prfGet(pk), raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(pk.iv) }, wk, fromB64(pk.ct));
+    const ok = await Vault.useKey(await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])); if (ok) { Snd.play('link'); lastMain = ''; render(); } return ok;
+  } catch (e) { if (e.name !== 'NotAllowedError') toast('Face ID non riuscito: usa la password'); return false; }
+}
+$('#lkPk').addEventListener('click', unlockPk);
+$('#secPk').addEventListener('click', async () => {
+  closeSettings();
+  if (S.vault?.pk) { if (await dialog({ title: 'Disattivare Face ID / Touch ID?', text: 'Le note segrete si apriranno solo con la password.', ok: 'Disattiva', danger: true }) !== '__ok') return; delete S.vault.pk; save(); Snd.play('tap'); toast('Sblocco biometrico disattivato'); return; }
+  enablePk();
+});
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
