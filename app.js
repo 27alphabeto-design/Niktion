@@ -201,7 +201,7 @@ function renderNav() {
   const item = (t, id, icon, name, ct) => `<div class="ni${on(t, id)}" role="button" tabindex="0" data-t="${t}" data-id="${id || ''}">${icon}<span class="nm">${esc(name)}</span><span class="ct">${ct}</span>${id ? `<button class="ed" data-edit="${t}" data-id="${id}" aria-label="Modifica ${esc(name)}">${SV.more}</button>` : ''}</div>`;
   $('#nav').innerHTML =
     `<div class="grp">${item('home', null, ICX.home, 'Home', '')}</div><div class="nh">Diario</div><div class="grp">${item('today', null, ICX.sun, 'Oggi', '')}${item('journal', null, ICX.cal, 'Diario', S.notes.filter(n => n.day).length)}${NAVX.diary(item)}</div>` +
-    `<div class="grp gap">${item('all', null, IC.all, 'Tutte le note', S.notes.length)}${item('media', null, ICX.media, 'Multimedia', '')}</div>` +
+    `<div class="grp gap">${item('all', null, IC.all, 'Tutte le note', S.notes.filter(n => !n.day && !n.archived).length)}${item('media', null, ICX.media, 'Multimedia', '')}</div>` +
     `<div class="nh">Rubrica</div><div class="grp">${item('contacts', null, IC.person, 'Contatti', S.contacts.length)}</div>` +
     `<div class="nh">Cartelle<button id="addFolder" aria-label="Nuova cartella" title="Nuova cartella">${SV.plus}</button></div>` +
     (S.folders.length ? `<div class="grp">${S.folders.map(f => item('folder', f.id, IC.folder, f.name, S.notes.filter(n => n.folderId === f.id).length)).join('')}</div>` : '<p class="sidehint">Nessuna cartella</p>') +
@@ -262,7 +262,7 @@ async function editBook(id) {
 
 /* ---------- colonna 2: elenco o ricerca ---------- */
 function visibleNotes() {
-  let list = ui.sel.type === 'archive' ? S.notes.filter(n => n.archived) : S.notes.filter(n => !n.archived);
+  let list = ui.sel.type === 'archive' ? S.notes.filter(n => n.archived) : S.notes.filter(n => !n.archived && !(n.day && ui.sel.type === 'all'));
   if (ui.sel.type === 'folder') list = list.filter(n => n.folderId === ui.sel.id);
   if (ui.sel.type === 'tag') list = list.filter(n => (n.tags || []).includes(ui.sel.id));
   return [...list].sort((a, b) => (!!b.pinned - !!a.pinned) || b.updated - a.updated);
@@ -465,7 +465,7 @@ function fillEditor(n) {
     if (c) ['first', 'last', 'stage', 'phone', 'email', 'web', 'birthday'].forEach(k => { $('#c' + k[0].toUpperCase() + k.slice(1)).value = n[k] || ''; });
     else $('#edTitle').value = n.title;
   }
-  refreshLinks(ed);
+  refreshLinks(ed); renderEmbeds(ed);
   ['#edTitle', '#edBooks', '#edFolder', '#edBook', '#edLock', '#edMore'].forEach(x => $(x).hidden = c); if (c) $('#dayBar').hidden = $('#tplStrip').hidden = $('#edCrumb').hidden = $('#edTags').hidden = true; if (c) $('#edKids').innerHTML = '';
   $('#cHead').hidden = !c;
   ed.dataset.ph = c ? 'Scrivi qui tutto quello che sai su questa persona… # collega una nota, @ un altro contatto' : 'Inizia a scrivere… / per i blocchi, # per collegare una nota, @ per un contatto';
@@ -491,7 +491,7 @@ function filesHTML(n, edit) {
   return n.files.map(f => `<div class="file"><span class="fi">${esc((f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span><a href="#" data-fopen="${n.id}|${f.id}">${esc(f.name)}</a><small>${size(f.size)}</small>${edit ? `<button data-fdel="${f.id}" aria-label="Rimuovi file">×</button>` : ''}</div>`).join('');
 }
 const touch = () => { const n = cur(); if (!n) return; n.updated = Date.now(); snapTick(n); if (n._secret) { note(n.id).updated = n.updated; Vault.queue(n.id); Vault.poke(); } if (S.sample) S.sample = false; save(); renderList(); };
-const cleanHTML = h => h.replace(/ class="pop"/g, '').replace(/(class="[^"]*?)\s+pop(?=[\s"])/g, '$1');
+const cleanHTML = h => h.replace(/(<figure class="dbe"[^>]*>)[\s\S]*?(<\/figure>)/g, '$1$2').replace(/ class="pop"/g, '').replace(/(class="[^"]*?)\s+pop(?=[\s"])/g, '$1');
 ed.addEventListener('input', () => { const n = cur(); if (!n) return; n.html = cleanHTML(ed.innerHTML); touch(); checkTrigger(); if (!$('#tplStrip').hidden && strip(n.html)) $('#tplStrip').hidden = true; });
 
 /* --- scheda contatto --- */
@@ -556,6 +556,8 @@ function renderAc(r) {
   } else {
     ac.items = sortC().filter(c => c.id !== d?.id && [c.first, c.last, c.stage].join(' ').toLowerCase().includes(q)).slice(0, 6)
       .map(c => ({ id: c.id, label: cName(c), sub: c.stage && (c.first || c.last) ? c.stage : c.email || 'Contatto', av: initials(c) }));
+    const dbs = (S.dbs || []).filter(x => q === 'd' || (q && x.name.toLowerCase().includes(q))).map(x => ({ db: true, id: x.id, label: x.name, sub: `Database · ${x.rows.length} ${x.rows.length === 1 ? 'riga' : 'righe'}`, icon: ICX.db }));
+    ac.items = q === 'd' ? [...dbs, ...ac.items] : [...ac.items, ...dbs];
     if (ac.q) ac.items.push({ create: true, label: `Nuovo contatto “${ac.q}”`, icon: SV.plus });
   }
   if (!ac.items.length) { acBox.innerHTML = `<p>${ac.kind === '#' ? 'Scrivi il titolo di una nota' : 'Scrivi il nome di un contatto'}</p>`; }
@@ -576,6 +578,7 @@ function pickAc(i) {
   const { kind, node, start, end, q } = ac;
   if (kind === '/') { ed.focus(); const rr = document.createRange(); rr.setStart(node, start); rr.setEnd(node, end); rr.deleteContents(); const sl = getSelection(); sl.removeAllRanges(); rr.collapse(true); sl.addRange(rr); closeAc(); BLOCK_CMD[it.id](); Snd.play('link'); return; }
   let id = it.id;
+  if (it.db) { ed.focus(); const r0 = document.createRange(); r0.setStart(node, start); r0.setEnd(node, end); const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(r0); document.execCommand('insertHTML', false, dbLink(id) + '\u00a0'); closeAc(); Snd.play('link'); const n0 = cur(); n0.html = cleanHTML(ed.innerHTML); touch(); return; }
   if (it.create) {
     if (kind === '#') { const n = { id: uid(), title: q, html: '', folderId: null, files: [], created: Date.now(), updated: Date.now() }; S.notes.unshift(n); id = n.id; }
     else { const [first, ...rest] = q.split(/[._-]/); const c = { id: uid(), first: first, last: rest.join(' '), stage: '', phone: '', email: '', web: '', html: '', files: [], created: Date.now(), updated: Date.now() }; S.contacts.push(c); id = c.id; }
@@ -584,7 +587,7 @@ function pickAc(i) {
   ed.focus(); const r = document.createRange(); r.setStart(node, start); r.setEnd(node, end);
   const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
   document.execCommand('insertHTML', false, lnk(kind === '#' ? 'n' : 'c', id, label) + '\u00a0');
-  closeAc(); Snd.play('link'); const n = cur(); n.html = ed.innerHTML; touch(); renderNav(); renderBacklinks(n);
+  closeAc(); Snd.play('link'); const n = cur(); n.html = cleanHTML(ed.innerHTML); touch(); renderNav(); renderBacklinks(n);
   const just = ed.querySelector(`[data-l${kind === '#' ? 'n' : 'c'}="${id}"]:not(.pop)`); if (just) just.classList.add('pop');
 }
 acBox.addEventListener('mousedown', e => e.preventDefault());
@@ -665,7 +668,7 @@ $('#tbFile').addEventListener('change', async e => {
     if (f.type.startsWith('image/') && f.size < 25e6 && !/gif|svg/.test(f.type)) exec('insertHTML', `<img src="${f.size > 400e3 ? await resizeImage(f).catch(() => data) : data}" alt="${esc(f.name)}">`);
     else n.files.push({ id: uid(), name: f.name, type: f.type, size: f.size, data });
   }
-  e.target.value = ''; n.html = ed.innerHTML; touch(); fillEditor(n);
+  e.target.value = ''; n.html = cleanHTML(ed.innerHTML); touch(); fillEditor(n);
 });
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-fopen]'); if (a) {
@@ -1204,12 +1207,12 @@ const st = (...v) => v.map((x, i) => ({ v: x, c: SCOL[(i + 1) % SCOL.length] }))
 const DB_TPL = [
   { id: 'empty', name: 'Vuoto', props: [['Nome', 'title'], ['Note', 'text']] },
   { id: 'proj', name: 'Progetti', props: [['Nome', 'title'], ['Stato', 'status', st('Da fare', 'In corso', 'Fatto')], ['Scadenza', 'date'], ['Priorità', 'status', st('Bassa', 'Media', 'Alta')], ['Tag', 'tags']] },
-  { id: 'colla', name: 'Collaborazioni', props: [['Nome', 'title'], ['Contatto', 'contact'], ['Data', 'date'], ['Stato', 'status', st('Proposta', 'Confermata', 'Consegnata', 'Pagata')], ['Compenso', 'number', null, '€'], ['Luogo', 'text']] },
+  { id: 'colla', name: 'Collaborazioni', props: [['Nome', 'title'], ['Contatto', 'contact'], ['Data', 'date'], ['Stato', 'status', st('Proposta', 'Confermata', 'Consegnata', 'Pagata')], ['Compenso', 'number', null, '€'], ['Luogo', 'place']] },
   { id: 'read', name: 'Letture', props: [['Titolo', 'title'], ['Autore', 'text'], ['Stato', 'status', st('Da leggere', 'In lettura', 'Letto')], ['Voto', 'number', null, '/10'], ['Finito il', 'date']] },
   { id: 'habit', name: 'Abitudini', props: [['Abitudine', 'title'], ['Frequenza', 'status', st('Ogni giorno', 'Più volte a settimana', 'Settimanale')], ['Iniziata', 'date'], ['Attiva', 'check']] },
   { id: 'spese', name: 'Spese', props: [['Voce', 'title'], ['Importo', 'number', null, '€'], ['Data', 'date'], ['Categoria', 'status', st('Casa', 'Cibo', 'Trasporti', 'Svago', 'Lavoro', 'Altro')], ['Pagato', 'check']] },
 ];
-const PTYPES = [['text', 'Testo'], ['date', 'Data'], ['status', 'Stato'], ['tags', 'Tag'], ['number', 'Numero'], ['contact', 'Contatto'], ['check', 'Casella']];
+const PTYPES = [['text', 'Testo'], ['date', 'Data'], ['status', 'Stato'], ['tags', 'Tag'], ['number', 'Numero'], ['contact', 'Contatto'], ['check', 'Casella'], ['place', 'Luogo (con Mappe)'], ['rel', 'Collegamento a un altro database']];
 const dbOf = id => (S.dbs || []).find(d => d.id === id);
 const curDb = () => dbOf(ui.sel.id);
 const titleProp = d => d.props.find(p => p.type === 'title');
@@ -1221,6 +1224,7 @@ function fmtVal(p, v) {
   if (p.type === 'check') return v ? '✓' : '';
   if (p.type === 'contact') return contact(v) ? cName(contact(v)) : '';
   if (p.type === 'tags') return v.join(', ');
+  if (p.type === 'rel') return (v || []).map(id => relRow(p, id)?.t).filter(Boolean).join(', ');
   return String(v);
 }
 function cellHTML(p, v) {
@@ -1228,6 +1232,8 @@ function cellHTML(p, v) {
   if (p.type === 'tags' && v?.length) return v.map(t => `<span class="tgp">${esc(t)}</span>`).join(' ');
   if (p.type === 'contact' && contact(v)) return `<span class="ctp"><span class="avatar sm">${esc(initials(contact(v)))}</span>${esc(cName(contact(v)))}</span>`;
   if (p.type === 'check') return v ? '<span class="ckp">✓</span>' : '<span class="ckp off"></span>';
+  if (p.type === 'place' && v) return `<a class="plc" href="${mapsUrl(v)}" target="_blank" rel="noopener" title="Apri in Mappe">${ICX.pinmap}${esc(v)}</a>`;
+  if (p.type === 'rel') return relChips(p, v, true);
   return esc(fmtVal(p, v));
 }
 async function addDb() {
@@ -1262,7 +1268,7 @@ const DBV = {
   table(d) {
     const nums = d.props.filter(p => p.type === 'number');
     return `<div class="dbscroll"><table class="dbt"><thead><tr>${d.props.map(p => `<th data-prop="${p.id}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>` +
-      d.rows.map(r => `<tr data-row="${r.id}">${d.props.map(p => `<td class="t-${p.type}">${cellHTML(p, r.c[p.id]) || (p.type === 'title' ? '<i>Senza titolo</i>' : '')}</td>`).join('')}</tr>`).join('') +
+      d.rows.map(r => `<tr data-row="${r.id}">${d.props.map(p => `<td class="t-${p.type}" data-pid="${p.id}">${cellHTML(p, r.c[p.id]) || (p.type === 'title' ? '<i>Senza titolo</i>' : '')}</td>`).join('')}</tr>`).join('') +
       `<tr class="addr"><td colspan="${d.props.length}"><button data-dba="new">${SV.plus}Nuova riga</button></td></tr></tbody>` +
       (nums.length && d.rows.length ? `<tfoot><tr>${d.props.map(p => p.type === 'number' ? `<td>Totale <b>${fmtVal(p, d.rows.reduce((a, r) => a + (+r.c[p.id] || 0), 0))}</b></td>` : '<td></td>').join('')}</tr></tfoot>` : '') + '</table></div>';
   },
@@ -1287,31 +1293,37 @@ const DBV = {
 };
 /* scheda di una riga */
 let rowCtx = null;
-function openRow(d, r, focusTitle) {
-  rowCtx = { d, r }; const box = $('#rowdlg'); $('#rowT').textContent = rowTitle(d, r);
-  $('#rowBody').innerHTML = `<div class="cgrp rowf">${d.props.map(p => { const v = r.c[p.id], id = `rf_${p.id}`;
+function openRow(d, r, focusTitle, only) {
+  rowCtx = { d, r, only }; const box = $('#rowdlg'); const op = only && d.props.find(x => x.id === only); $('#rowT').textContent = op ? op.name : rowTitle(d, r); $('#rowDel').hidden = !!op;
+  $('#rowBody').innerHTML = (op ? `<p class="rowsub">${esc(rowTitle(d, r))}</p>` : '') + `<div class="cgrp rowf">${(op ? [op] : d.props).map(p => { const v = r.c[p.id], id = `rf_${p.id}`;
     const f = p.type === 'title' || p.type === 'text' ? `<input id="${id}" data-rp="${p.id}" value="${esc(v || '')}" placeholder="${p.type === 'title' ? 'Titolo' : '—'}" autocomplete="off">`
       : p.type === 'date' ? `<input id="${id}" type="date" data-rp="${p.id}" value="${esc(v || '')}">`
       : p.type === 'number' ? `<input id="${id}" type="number" inputmode="decimal" step="any" data-rp="${p.id}" value="${v ?? ''}" placeholder="0">`
       : p.type === 'status' ? `<select id="${id}" data-rp="${p.id}"><option value="">—</option>${(p.opts || []).map(o => `<option${o.v === v ? ' selected' : ''}>${esc(o.v)}</option>`).join('')}</select>`
       : p.type === 'contact' ? `<select id="${id}" data-rp="${p.id}"><option value="">—</option>${sortC().map(c => `<option value="${c.id}"${c.id === v ? ' selected' : ''}>${esc(cName(c))}</option>`).join('')}</select>`
       : p.type === 'tags' ? `<input id="${id}" data-rp="${p.id}" value="${esc((v || []).join(', '))}" placeholder="separati da virgola" autocomplete="off">`
+      : p.type === 'place' ? `<span class="plf"><input id="${id}" data-rp="${p.id}" value="${esc(v || '')}" placeholder="Via, città o nome del posto" autocomplete="off"><a class="pill plc${v ? '' : ' off'}" data-plc="${p.id}" href="${mapsUrl(v || '')}" target="_blank" rel="noopener">Mappe</a></span>`
+      : p.type === 'rel' ? `<span class="relf">${relChips(p, v)}<button class="pill" data-relpick="${p.id}">Scegli…</button></span>`
       : `<input id="${id}" type="checkbox" class="switch" data-rp="${p.id}"${v ? ' checked' : ''}>`;
     return `<label class="srow" for="${id}"><span>${esc(p.name)}</span>${f}</label>`; }).join('')}</div>
-    <button class="pill solid rowpage" data-rowpage>${r.noteId && note(r.noteId) ? 'Apri la pagina della riga' : 'Crea una pagina per questa riga'}</button>`;
-  box.classList.remove('closing'); box.hidden = false; if (focusTitle) setTimeout(() => $('#rowBody input')?.focus(), 60);
+    ${op ? '' : `<button class="pill solid rowpage" data-rowpage>${r.noteId && note(r.noteId) ? 'Apri la pagina della riga' : 'Crea una pagina per questa riga'}</button>`}`;
+  box.classList.remove('closing'); box.hidden = false; if (focusTitle || op) setTimeout(() => { const f = $('#rowBody input:not([type=checkbox]),#rowBody select'); f?.focus(); f?.select?.(); }, 80);
 }
 function closeRow() { const box = $('#rowdlg'); box.classList.add('closing'); setTimeout(() => { box.hidden = true; box.classList.remove('closing'); }, 190); rowCtx = null; render(); }
+$('#rowBody').addEventListener('keydown', e => { if (e.key === 'Enter' && rowCtx?.only && e.target.tagName === 'INPUT') { e.preventDefault(); closeRow(); } });
 $('#rowBody').addEventListener('input', e => {
   const k = e.target.dataset.rp; if (!k || !rowCtx) return; const { d, r } = rowCtx, p = d.props.find(x => x.id === k);
   let v = p.type === 'check' ? e.target.checked : e.target.value;
   if (p.type === 'number') v = v === '' ? null : +v; if (p.type === 'tags') v = v.split(',').map(x => x.trim()).filter(Boolean);
   if (v === '' || v == null || v === false) delete r.c[k]; else r.c[k] = v;
-  if (p.type === 'title') { $('#rowT').textContent = rowTitle(d, r); if (r.noteId && note(r.noteId)) note(r.noteId).title = v || ''; }
+  if (p.type === 'place') { const a = $(`[data-plc="${k}"]`); if (a) { a.href = mapsUrl(v || ''); a.classList.toggle('off', !v); } }
+  if (p.type === 'title' && !rowCtx.only) { $('#rowT').textContent = rowTitle(d, r); if (r.noteId && note(r.noteId)) note(r.noteId).title = v || ''; }
   save();
 });
 $('#rowBody').addEventListener('change', e => { if (e.target.type === 'checkbox' || e.target.tagName === 'SELECT') Snd.play('tap'); });
 $('#rowBody').addEventListener('click', e => {
+  const rp = e.target.closest('[data-relpick]'); if (rp && rowCtx) { pickRel(rowCtx.d, rowCtx.r, rowCtx.d.props.find(x => x.id === rp.dataset.relpick)); return; }
+  const rg = e.target.closest('[data-relgo]'); if (rg) { const [db, row] = rg.dataset.relgo.split('|'); closeRow(); goRow(db, row); return; }
   if (!e.target.closest('[data-rowpage]') || !rowCtx) return; const { d, r } = rowCtx;
   if (!r.noteId || !note(r.noteId)) { const t = Date.now(), n = { id: uid(), title: rowTitle(d, r), html: '', folderId: null, files: [], created: t, updated: t }; S.notes.unshift(n); r.noteId = n.id; save(); }
   const id = r.noteId; closeRow(); ui.noteId = id; render(); go('main'); Snd.play('open');
@@ -1324,7 +1336,8 @@ async function editProps(d) {
   const r = await sheet('Proprietà', [...d.props.map(p => ({ id: p.id, label: p.name, sub: PTYPES.find(t => t[0] === p.type)?.[1] || 'Titolo' })), { sep: 1 }, { id: '__add', label: '+ Aggiungi proprietà' }]);
   if (!r) return;
   if (r === '__add') { const n = await dialog({ title: 'Nuova proprietà', input: '', ph: 'Nome', ok: 'Avanti' }); if (!n) return; const t = await sheet('Tipo di “' + n + '”', PTYPES.map(([id, l]) => ({ id, label: l }))); if (!t) return;
-    d.props.push({ id: uid(), name: n.trim(), type: t, ...(t === 'status' ? { opts: st('Da fare', 'In corso', 'Fatto') } : {}) }); save(); renderMain(); Snd.play('create'); return; }
+    let rel = null; if (t === 'rel') { rel = await sheet('Collega a quale database?', (S.dbs || []).map(x => ({ id: x.id, label: x.name + (x === d ? ' (questo)' : ''), sub: `${x.rows.length} righe` }))); if (!rel) return; }
+    d.props.push({ id: uid(), name: n.trim(), type: t, ...(t === 'status' ? { opts: st('Da fare', 'In corso', 'Fatto') } : {}), ...(rel ? { rel } : {}) }); save(); renderMain(); Snd.play('create'); return; }
   const p = d.props.find(x => x.id === r);
   const a = await sheet(p.name, [{ id: 'ren', label: 'Rinomina' }, ...(p.type === 'status' ? [{ id: 'opts', label: 'Modifica le opzioni' }] : []), ...(p.type === 'number' ? [{ id: 'unit', label: 'Unità (es. €)' }] : []), ...(p.type !== 'title' ? [{ id: 'del', label: 'Elimina proprietà', danger: 1 }] : [])]);
   if (a === 'ren') { const n = await dialog({ title: 'Rinomina', input: p.name, ok: 'Salva' }); if (n) p.name = n.trim(); }
@@ -1342,7 +1355,8 @@ document.addEventListener('click', e => {
   const m = e.target.closest('[data-dbm]'); if (m) { const [y, mo] = ui.dbMonth.split('-').map(Number); ui.dbMonth = dkey(new Date(y, mo - 1 + +m.dataset.dbm, 1)).slice(0, 7); Snd.play('move'); renderMain(); return; }
   const ka = e.target.closest('[data-kadd]'); if (ka) { const sp = statusProp(d); newRow(d, ka.dataset.kadd ? { [sp.id]: ka.dataset.kadd } : {}); return; }
   const th = e.target.closest('th[data-prop]'); if (th) { editProps(d); return; }
-  const r = e.target.closest('[data-row]'); if (r && (e.target.closest('#paneBody') || e.target.closest('#items'))) { const row = d.rows.find(x => x.id === r.dataset.row); if (row) { Snd.play('open'); openRow(d, row); } return; }
+  if (e.target.closest('a.plc,[data-relgo]')) return;
+  const r = e.target.closest('[data-row]'); if (r && (e.target.closest('#paneBody') || e.target.closest('#items'))) { const row = d.rows.find(x => x.id === r.dataset.row); if (row) { const td = e.target.closest('td[data-pid]'); cellOrRow(d, row, td?.dataset.pid); } return; }
   const dd = e.target.closest('[data-dday]'); if (dd && e.target.closest('#paneBody')) newRow(d, { [dateProp(d).id]: dd.dataset.dday });
 });
 /* kanban: trascina le carte tra le colonne */
@@ -1680,7 +1694,11 @@ function withVT(fn, origin) {
   if (!document.startViewTransition || reduced()) return fn();
   const r = origin?.getBoundingClientRect?.(), de = document.documentElement;
   de.style.setProperty('--vtx', r ? r.left + r.width / 2 + 'px' : '50%'); de.style.setProperty('--vty', r ? r.top + r.height / 2 + 'px' : '50%');
-  de.classList.add('vt-theme'); const t = document.startViewTransition(fn); t.finished.finally(() => de.classList.remove('vt-theme'));
+  if (withVT.busy) return fn();
+  withVT.busy = true; de.classList.add('vt-theme'); let ran = false; const once = () => { if (!ran) { ran = true; fn(); } };
+  let t; try { t = document.startViewTransition(once); } catch (e) { withVT.busy = false; de.classList.remove('vt-theme'); return once(); }
+  const end = () => { withVT.busy = false; de.classList.remove('vt-theme'); };
+  t.finished.then(end, end); setTimeout(() => { once(); end(); }, 900);
 }
 
 /* ---------- PREFERENZE AUDIO ---------- */
@@ -1722,7 +1740,7 @@ const CMDS = [
   { id: 'lock', l: 'Blocca le note segrete', k: 'chiudi', run: () => Vault.lock() },
 ];
 function navTo(type, id = null) { ui.sel = { type, id }; ui.noteId = null; ui.q = ''; $('#q').value = ''; render(); go(PANES[type]?.direct && window.innerWidth <= 760 ? 'main' : 'list'); }
-function setTheme(t, origin) { withVT(() => { prefs().theme = t; applyPrefs(); }, origin); save(); Snd.play('mode'); }
+function setTheme(t) { const de = document.documentElement; if (!reduced()) { de.classList.add('th-fade'); clearTimeout(setTheme.t); setTheme.t = setTimeout(() => de.classList.remove('th-fade'), 450); } prefs().theme = t; applyPrefs(); save(); Snd.play('mode'); }
 let CK = { items: [], i: 0 };
 function ckSearch(q) {
   const ql = q.trim().toLowerCase(), out = [];
@@ -1831,15 +1849,15 @@ PANES.home = {
   title: () => 'Home', direct: true, hideNew: true, list: () => '',
   main(el) {
     const cfg = homeCfg(), now = new Date(), h = now.getHours(), p = prefs();
-    const greet = h < 5 ? 'Buonanotte' : h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera';
+    const greet = greeting(h);
     const qs = sentences().filter(x => /blockquote|callout/.test(x.n.html)), quote = (() => { const q = []; S.notes.filter(n => !n.secret).forEach(n => { const d = document.createElement('div'); d.innerHTML = n.html; d.querySelectorAll('blockquote,aside.callout').forEach(b => { const t = b.textContent.trim(); if (t.length > 15 && t.length < 220) q.push(t); }); }); return q.length ? q[seeded(q.length, 7)] : PHRASES[seeded(PHRASES.length, 1)]; })();
     const streak = (() => { let n = 0; const d = new Date(); if (!S.notes.some(x => x.day === dkey(d))) d.setDate(d.getDate() - 1); while (S.notes.some(x => x.day === dkey(d))) { n++; d.setDate(d.getDate() - 1); } return n; })();
     const yl = new Date(now.getFullYear(), 11, 31).getDate() === 31 ? dayOfYear(new Date(now.getFullYear(), 11, 31)) : 365;
     $('#paneTools').innerHTML = `<button class="pill${ui.homeEdit ? ' solid' : ''}" data-hedit>${ui.homeEdit ? 'Fine' : 'Personalizza'}</button>`;
     const items = cfg.items.filter(x => !x.hidden);
-    el.innerHTML = `<div class="hero"><small>${cap(now.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</small><h1>${greet}${p.name ? ', ' + esc(p.name) : ''}</h1>
-        <p class="hq">${esc(quote)}</p><div class="hmeta"><span>Giorno ${dayOfYear()} di ${yl}</span><span class="wbar"><span style="width:${dayOfYear() / yl * 100}%"></span></span>${streak ? `<span>${streak} ${streak === 1 ? 'giorno' : 'giorni'} di diario di fila</span>` : ''}</div></div>
-      ${ui.homeEdit ? `<div class="hedit"><div class="seg2" role="radiogroup">${[['grid', 'Griglia'], ['col', 'Colonna']].map(([v, l]) => `<button data-hlayout="${v}" role="radio" aria-checked="${cfg.layout === v}">${l}</button>`).join('')}</div><button class="pill" data-hcfg>Configurazione: ${esc(p.home.active)}</button><button class="pill" data-hname>${p.name ? 'Cambia nome' : 'Come ti chiami?'}</button></div>` : ''}
+    el.innerHTML = `<div class="hero"><small>${cap(now.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</small><h1><span class="hg">${greet}</span>${p.name ? ', ' + esc(p.name) : ''}</h1>
+        <p class="hq">${esc(heroQuote())}</p><div class="hmeta"><span>Giorno ${dayOfYear()} di ${yl}</span><span class="wbar"><span style="width:${dayOfYear() / yl * 100}%"></span></span>${streak ? `<span>${streak} ${streak === 1 ? 'giorno' : 'giorni'} di diario di fila</span>` : ''}</div></div>
+      ${ui.homeEdit ? `<div class="hedit"><div class="seg2" role="radiogroup">${[['grid', 'Griglia'], ['col', 'Colonna']].map(([v, l]) => `<button data-hlayout="${v}" role="radio" aria-checked="${cfg.layout === v}">${l}</button>`).join('')}</div><button class="pill" data-hcfg>Configurazione: ${esc(p.home.active)}</button><button class="pill" data-hquote>Frasi: ${esc(folder(prefs().quoteFolder)?.name || 'predefinite')}</button><button class="pill" data-hname>${p.name ? 'Cambia nome' : 'Come ti chiami?'}</button></div>` : ''}
       <div class="wgrid ${cfg.layout}${ui.homeEdit ? ' editing' : ''}">${items.map((x, i) => { const w = W[x.id]; if (!w) return ''; return `<section class="wg s-${x.size}" data-w="${x.id}" style="--wc:${WCOL[x.c || 0]};animation-delay:${Math.min(i, 10) * 35}ms" ${ui.homeEdit ? 'draggable="true"' : ''}>
         <header><span class="wgi">${w.ic}</span><h3>${w.t}</h3>${ui.homeEdit ? `<span class="wgc"><button data-hw="up" aria-label="Sposta su">${SV.up}</button><button data-hw="down" aria-label="Sposta giù">${SV.down}</button><button data-hw="size" aria-label="Cambia dimensione">${x.size === 'l' ? '◱' : '◰'}</button><button data-hw="color" aria-label="Cambia colore"><i style="background:var(--wc)"></i></button><button data-hw="hide" aria-label="Nascondi">${SV.x}</button></span>` : ''}</header>
         <div class="wgb">${w.body()}</div></section>`; }).join('')}</div>
@@ -2238,6 +2256,7 @@ const ftFmt = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math
 function ftTick() {
   const el = Math.floor((Date.now() - FT.t0) / 1000); FT.left = Math.max(0, FT.total - el);
   $('#fcTime').textContent = ftFmt(FT.left); $('#focusChip').style.setProperty('--p', (1 - FT.left / FT.total) * 100);
+  { const wb = document.querySelector('[data-w=focus] .wbig'), ct = document.querySelector('.ni[data-t=focus] .ct'); if (wb) wb.textContent = ftFmt(FT.left); if (ct) ct.textContent = ftFmt(FT.left); }
   if (ui.sel.type === 'focus' && $('#ftTime')) { $('#ftTime').textContent = ftFmt(FT.left); $('#ftRing').style.setProperty('--p', (1 - FT.left / FT.total) * 100); }
   if (FT.left <= 0) ftDone();
 }
@@ -2250,7 +2269,7 @@ function ftDone() {
   else toast('Pausa finita: si riparte');
   ftReset(FT.mode === 'work' ? 'break' : 'work'); renderFocus();
 }
-function renderFocus() { if (ui.sel.type === 'focus') renderMain(); }
+function renderFocus() { if (ui.sel.type === 'focus' || ui.sel.type === 'home') renderMain(); renderNav(); }
 $('#focusChip').addEventListener('click', () => navTo('focus'));
 PANES.focus = {
   title: () => 'Concentrazione', direct: true, hideNew: true, list: () => '<p class="hint left">Timer a sessioni (lavoro e pausa) con suoni d’ambiente generati sul dispositivo. I minuti finiscono nelle statistiche del giorno.</p>',
@@ -2351,7 +2370,7 @@ mdIn.addEventListener('change', async () => { const fs = [...mdIn.files]; mdIn.v
   if (!last) return; save(); Snd.play('done'); ui.sel = { type: 'all' }; openNote(last.id); toast(fs.length > 1 ? `${fs.length} note importate` : 'Nota importata'); });
 /* modelli aggiuntivi */
 DEFAULT_TPL.push({ id: 't-lez', name: 'Lezione', title: 'Lezione', html: '<p><b>Materia:</b> </p><p><b>Docente:</b> </p><p><b>Data:</b> </p><h2>Argomenti</h2><ul><li><br></li></ul><h2>Appunti</h2><p><br></p><h2>Parole chiave</h2><p><br></p><h2>Domande da fare</h2><ul class="todo"><li><br></li></ul><h2>Riassunto in 3 righe</h2><p><br></p>' });
-DB_TPL.push({ id: 'shoot', name: 'Shooting', props: [['Shooting', 'title'], ['Cliente', 'contact'], ['Data', 'date'], ['Luogo', 'text'], ['Tipo', 'status', st('Foto', 'Video', 'Foto e video')], ['Stato', 'status', st('Da organizzare', 'Confermato', 'Scattato', 'In editing', 'Consegnato')], ['Compenso', 'number', null, '€']] });
+DB_TPL.push({ id: 'shoot', name: 'Shooting', props: [['Shooting', 'title'], ['Cliente', 'contact'], ['Data', 'date'], ['Luogo', 'place'], ['Tipo', 'status', st('Foto', 'Video', 'Foto e video')], ['Stato', 'status', st('Da organizzare', 'Confermato', 'Scattato', 'In editing', 'Consegnato')], ['Compenso', 'number', null, '€']] });
 /* scorciatoie da tastiera (Mac: ⌘⌥, Windows: Ctrl+Alt) */
 const KEYS = [['KeyN', 'Nuova nota', () => $('#newNote').hidden ? (navTo('all'), $('#newNote').click()) : $('#newNote').click()], ['KeyT', 'Pagina di oggi', () => openDay(dkey())], ['KeyH', 'Home', () => navTo('home')], ['KeyF', 'Scrittura concentrata', () => cur() && zen(!document.body.classList.contains('zen'))], ['KeyA', 'Archivia la nota', () => cur() && !cur().secret && setArchived(note(ui.noteId), !note(ui.noteId).archived)], ['KeyD', 'Duplica la nota', () => cur() && duplicate(note(ui.noteId))], ['KeyP', 'Timer di concentrazione', () => navTo('focus')], ['KeyS', 'Cerca', () => { go('list'); $('#q').focus(); }]];
 document.addEventListener('keydown', e => {
@@ -2372,7 +2391,7 @@ setTimeout(function bkNag() { if (!$('#toast').hidden) return setTimeout(bkNag, 
   const MODALS = ['#dlg', '#sheet', '#cmdk', '#lightbox', '#magicPanel'], back = new Map();
   const foc = el => [...el.querySelectorAll('button:not([disabled]),input:not([type=hidden]):not([disabled]),select,textarea,a[href],[tabindex]:not([tabindex="-1"]),[contenteditable=true]')].filter(x => x.offsetParent || x === document.activeElement);
   const top = () => MODALS.map(s => $(s)).filter(el => el && !el.hidden).pop();
-  new MutationObserver(ms => ms.forEach(m => { const el = m.target;
+  new MutationObserver(ms => ms.forEach(m => { const el = m.target; if (!MODALS.some(x => el.matches(x))) return;
     if (!el.hidden && !back.has(el)) { back.set(el, document.activeElement); el.setAttribute('aria-modal', el.id === 'magicPanel' ? 'false' : 'true'); setTimeout(() => { if (!el.contains(document.activeElement)) (foc(el).find(x => x.matches('input,textarea,select')) || foc(el)[0])?.focus?.({ preventScroll: true }); }, 60); }
     else if (el.hidden && back.has(el)) { const b = back.get(el); back.delete(el); if (b?.isConnected && !top()) b.focus?.({ preventScroll: true }); }
   })).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
@@ -2380,9 +2399,114 @@ setTimeout(function bkNag() { if (!$('#toast').hidden) return setTimeout(bkNag, 
     if (!el.contains(document.activeElement)) { e.preventDefault(); f[0].focus(); return; }
     if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); } });
 })();
-function applyA11y() { const p = prefs(); document.documentElement.classList.toggle('rm', !!p.motion); document.documentElement.classList.toggle('big', !!p.big); const m = $('#setMotion'), b = $('#setBig'); if (m) m.checked = !!p.motion; if (b) b.checked = !!p.big; }
+function applyA11y() { const p = prefs(); const sq = $('#setQuote'); if (sq) sq.innerHTML = `<option value="">Frasi predefinite</option>` + S.folders.map(f => `<option value="${f.id}"${f.id === p.quoteFolder ? ' selected' : ''}>${esc(f.name)}</option>`).join(''); document.documentElement.classList.toggle('rm', !!p.motion); document.documentElement.classList.toggle('big', !!p.big); const m = $('#setMotion'), b = $('#setBig'); if (m) m.checked = !!p.motion; if (b) b.checked = !!p.big; }
+$('#setQuote').addEventListener('change', e => { prefs().quoteFolder = e.target.value || null; save(); Snd.play('tap'); if (ui.sel.type === 'home') renderMain(); });
 $('#setMotion').addEventListener('change', e => { prefs().motion = e.target.checked || undefined; save(); applyA11y(); Snd.play('tap'); });
 $('#setBig').addEventListener('change', e => { prefs().big = e.target.checked || undefined; save(); applyA11y(); Snd.play('tap'); });
+
+/* =====================================================================
+   v3.1 — note vuote, diario, frasi, database nelle note, gesti
+   ===================================================================== */
+/* una nota senza titolo, testo, immagini o allegati non viene conservata */
+function isEmptyNote(n) {
+  if (!n || n.secret || n.pinned || n.files?.length) return false;
+  const tt = (n.title || '').trim(); if (tt && !(n.day && tt === dayTitle(n.day))) return false;
+  const h = n.html || ''; if (strip(h).trim() || /<(img|figure|audio|video|iframe|table|hr|canvas|a)\b/i.test(h)) return false;
+  if (S.notes.some(x => x.parent === n.id || (x.html || '').includes(n.id))) return false;
+  if (S.books.some(b => b.chapters.includes(n.id)) || (S.dbs || []).some(d => d.rows.some(r => r.noteId === n.id)) || (S.reminders || []).some(r => r.noteId === n.id)) return false;
+  return true;
+}
+let lastOpen = null;
+function dropLeft() { if (lastOpen && lastOpen !== ui.noteId) { const n = note(lastOpen); if (isEmptyNote(n)) { S.notes = S.notes.filter(x => x !== n); if ($('#editor').dataset.id === n.id) $('#editor').dataset.id = ''; save(); } } lastOpen = ui.noteId; }
+addEventListener('pagehide', () => { const n = note(ui.noteId); if (isEmptyNote(n)) { S.notes = S.notes.filter(x => x !== n); try { DB.put('state', S); } catch (e) {} } });
+function migrateV31() {
+  const n0 = S.notes.length; S.notes = S.notes.filter(n => !isEmptyNote(n)); const gone = n0 - S.notes.length;
+  (S.dbs || []).forEach(d => d.props.forEach(p => { if (p.type === 'text' && /^(luogo|indirizzo|posto|location|dove)$/i.test(p.name.trim())) p.type = 'place'; }));
+  quoteFolder(); if (gone) save();
+}
+/* diario: selezione multipla ed eliminazione */
+ui.jsel = null;
+const jbase = PANES.journal.list;
+PANES.journal.list = function () {
+  if (!ui.jsel) return `<div class="jtools"><button class="pill" data-js="on" aria-label="Seleziona pagine da eliminare">${ICX.trash}Seleziona ed elimina</button></div>` + jbase();
+  const all = S.notes.filter(n => n.day && !n.secret).sort((a, b) => b.day.localeCompare(a.day));
+  return `<div class="selbar"><button class="pill" data-js="x">Annulla</button><button class="pill" data-js="all">${ui.jsel.size === all.length && all.length ? 'Nessuna' : 'Tutte'}</button><button class="pill red" data-js="del"${ui.jsel.size ? '' : ' disabled'}>${ICX.trash}Elimina${ui.jsel.size ? ' (' + ui.jsel.size + ')' : ''}</button></div>` +
+    (all.map(n => `<button class="it jpick${ui.jsel.has(n.id) ? ' picked' : ''}" data-jp="${n.id}" aria-pressed="${ui.jsel.has(n.id)}"><span class="jck">${ui.jsel.has(n.id) ? '✓' : ''}</span><span class="cinfo"><h3>${esc(dayTitle(n.day))}</h3><div class="sn">${esc(strip(n.html).slice(0, 90)) || '<i>Pagina vuota</i>'}</div></span></button>`).join('') || '<p class="hint">Nessuna pagina nel diario.</p>');
+};
+$('#items').addEventListener('click', async e => {
+  if (ui.sel.type !== 'journal') return; const b = e.target.closest('[data-js],[data-jp]'); if (!b) return; e.stopPropagation(); e.preventDefault();
+  const all = S.notes.filter(n => n.day && !n.secret);
+  if (b.dataset.jp) { ui.jsel.has(b.dataset.jp) ? ui.jsel.delete(b.dataset.jp) : ui.jsel.add(b.dataset.jp); Snd.play('tap'); }
+  else ({ on: () => { ui.jsel = new Set(); Snd.play('open'); }, x: () => { ui.jsel = null; Snd.play('close'); }, all: () => { ui.jsel = ui.jsel.size === all.length ? new Set() : new Set(all.map(n => n.id)); Snd.play('tap'); },
+    del: async () => { const k = ui.jsel.size; if (!k) return; if (await dialog({ title: `Eliminare ${k} ${k === 1 ? 'pagina' : 'pagine'}?`, text: 'Finiscono in “Eliminati”: puoi recuperarle per 30 giorni. Umore e abitudini dei giorni restano.', ok: 'Elimina', danger: true }) !== '__ok') return;
+      S.notes.filter(n => ui.jsel.has(n.id)).forEach(n => { toTrash('note', n); S.notes.filter(x => x.parent === n.id).forEach(x => delete x.parent); S.books.forEach(bk => bk.chapters = bk.chapters.filter(c => c !== n.id)); });
+      S.notes = S.notes.filter(n => !ui.jsel.has(n.id)); if (ui.jsel.has(ui.noteId)) ui.noteId = null; ui.jsel = null; save(); Snd.play('del'); toast(`${k} ${k === 1 ? 'pagina eliminata' : 'pagine eliminate'}`); render(); } })[b.dataset.js]?.();
+  renderList();
+}, true);
+/* saluto e frasi della Home */
+const greeting = h => h >= 5 && h < 13 ? 'Buongiorno' : h >= 13 && h < 18 ? 'Buon pomeriggio' : 'Buonasera';
+function quoteFolder() {
+  const p = prefs(); if (p.quoteFolder && folder(p.quoteFolder)) return folder(p.quoteFolder); if (p.quoteInit) return null;
+  const f = { id: uid(), name: 'Frasi del giorno' }, t = Date.now(); S.folders.push(f);
+  S.notes.push({ id: uid(), title: 'Frasi', html: PHRASES.map(x => `<p>${esc(x)}</p>`).join('') + '<p>Aggiungi qui le tue frasi: una per riga. Le vedrai nella Home, una diversa ogni 10 secondi.</p>', folderId: f.id, files: [], created: t, updated: t });
+  p.quoteFolder = f.id; p.quoteInit = 1; save(); return f;
+}
+function quotesAll() { const f = folder(prefs().quoteFolder), out = []; if (f) S.notes.filter(n => n.folderId === f.id && !n.secret && !n.archived).forEach(n => { const d = document.createElement('div'); d.innerHTML = n.html || ''; d.querySelectorAll('p,li,blockquote,h1,h2,h3').forEach(b => { if (b.querySelector('p,li')) return; const t = b.textContent.trim(); if (t.length > 2 && t.length < 300 && !/^Aggiungi qui le tue frasi/.test(t)) out.push(t); }); }); return out.length ? out : PHRASES; }
+let lastQ = ''; function heroQuote() { const q = quotesAll(); let t = q[Math.floor(Math.random() * q.length)]; if (q.length > 1) while (t === lastQ) t = q[Math.floor(Math.random() * q.length)]; return lastQ = t; }
+setInterval(() => { if (ui.sel.type !== 'home' || document.hidden) return; const hq = document.querySelector('.hero .hq'), hg = document.querySelector('.hero .hg'); if (hg) hg.textContent = greeting(new Date().getHours());
+  if (!hq || ui.homeEdit) return; const t = heroQuote(); if (reduced()) { hq.textContent = t; return; } hq.classList.add('qout'); setTimeout(() => { hq.textContent = t; hq.classList.remove('qout'); hq.classList.add('qin'); setTimeout(() => hq.classList.remove('qin'), 500); }, 350); }, 10000);
+async function pickQuoteFolder() { const r = await sheet('Da quale cartella prendo le frasi?', [...S.folders.map(f => ({ id: f.id, label: f.name, sub: f.id === prefs().quoteFolder ? 'In uso' : `${S.notes.filter(n => n.folderId === f.id).length} note` })), { sep: 1 }, { id: '__none', label: 'Frasi predefinite di Niktion' }]); if (!r) return; prefs().quoteFolder = r === '__none' ? null : r; save(); applyA11y(); Snd.play('tap'); if (ui.sel.type === 'home') renderMain(); toast('Frasi aggiornate'); }
+$('#pane').addEventListener('click', e => { if (ui.sel.type === 'home' && e.target.closest('[data-hquote]')) pickQuoteFolder(); });
+/* database dentro le note */
+ICX.pinmap = '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+const mapsUrl = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+const relRow = (p, id) => { const d = dbOf(p.rel), r = d?.rows.find(x => x.id === id); return r ? { d, r, t: rowTitle(d, r) } : null; };
+const relChips = (p, v, cell) => (v || []).map(id => relRow(p, id)).filter(Boolean).map(x => `<button class="relc" data-relgo="${x.d.id}|${x.r.id}" title="Apri in ${esc(x.d.name)}">${esc(x.t)}</button>`).join(cell ? ' ' : '');
+async function pickRel(d, r, p) {
+  const t = dbOf(p.rel); if (!t) { toast('Il database collegato non esiste più'); return; }
+  for (;;) { const cur0 = r.c[p.id] || []; const k = await sheet(`${p.name}: righe di “${t.name}”`, [...t.rows.map(x => ({ id: x.id, label: (cur0.includes(x.id) ? '✓ ' : '') + rowTitle(t, x) })), { sep: 1 }, { id: '__new', label: '+ Nuova riga in ' + t.name }]); if (!k) break;
+    if (k === '__new') { const name = await dialog({ title: 'Nuova riga in ' + t.name, input: '', ph: 'Titolo', ok: 'Aggiungi' }); if (!name) continue; const nr = { id: uid(), c: { [titleProp(t).id]: name.trim() }, created: Date.now() }; t.rows.push(nr); r.c[p.id] = [...cur0, nr.id]; }
+    else r.c[p.id] = cur0.includes(k) ? cur0.filter(x => x !== k) : [...cur0, k];
+    if (!r.c[p.id].length) delete r.c[p.id]; save(); Snd.play('tap'); }
+  if (rowCtx) openRow(rowCtx.d, rowCtx.r, false, rowCtx.only);
+}
+function goRow(dbId, rowId) { const d = dbOf(dbId), r = d?.rows.find(x => x.id === rowId); if (!d) return; navTo('db', d.id); if (r) setTimeout(() => openRow(d, r), 120); }
+function cellOrRow(d, row, pid) {
+  const p = pid && d.props.find(x => x.id === pid); Snd.play('open');
+  if (!p || p.type === 'title') return openRow(d, row);
+  if (p.type === 'check') { if (row.c[p.id]) delete row.c[p.id]; else row.c[p.id] = true; save(); Snd.play('tap'); render(); return; }
+  if (p.type === 'rel') { rowCtx = null; return pickRel(d, row, p).then(() => render()); }
+  openRow(d, row, false, p.id);
+}
+const dbLink = id => `<a class="lk dbl" data-ldb="${id}" contenteditable="false">▦ ${esc(dbOf(id)?.name || 'Database')}</a>`;
+function renderEmbeds(root) {
+  root.querySelectorAll('figure.dbe').forEach(f => { const d = dbOf(f.dataset.db);
+    f.innerHTML = !d ? '<div class="dbeh"><b>Database eliminato</b></div>' : `<div class="dbeh"><span class="wgi">${ICX.db}</span><b>${esc(d.name)}</b><small>${d.rows.length} ${d.rows.length === 1 ? 'riga' : 'righe'}</small><button class="pill" data-dbeadd>+ Riga</button><button class="pill" data-dbeopen>Apri</button></div>${d.rows.length ? DBV.table(d).replace('<tr class="addr">', '<tr class="addr" hidden>') : '<p class="mnote">Ancora vuoto: aggiungi la prima riga.</p>'}`; });
+  root.querySelectorAll('[data-ldb]').forEach(a => { const d = dbOf(a.dataset.ldb); a.classList.toggle('broken', !d); if (d) a.textContent = '▦ ' + d.name; });
+}
+ed.addEventListener('click', e => {
+  const l = e.target.closest('[data-ldb]'); if (l) { e.preventDefault(); if (dbOf(l.dataset.ldb)) navTo('db', l.dataset.ldb); return; }
+  const f = e.target.closest('figure.dbe'); if (!f) return; const d = dbOf(f.dataset.db); if (!d) return; e.preventDefault();
+  const pl = e.target.closest('a.plc'); if (pl) { open(pl.href, '_blank', 'noopener'); return; }
+  const rg = e.target.closest('[data-relgo]'); if (rg) { const [db, row] = rg.dataset.relgo.split('|'); goRow(db, row); return; }
+  if (e.target.closest('[data-dbeopen]')) { navTo('db', d.id); return; }
+  if (e.target.closest('[data-dbeadd]')) { newRow(d); return; }
+  if (e.target.closest('th')) { editProps(d).then(() => renderEmbeds(ed)); return; }
+  const tr = e.target.closest('[data-row]'); if (tr) { const row = d.rows.find(x => x.id === tr.dataset.row); if (row) cellOrRow(d, row, e.target.closest('td[data-pid]')?.dataset.pid); }
+});
+async function makeDb(tplId, name) { const tp = DB_TPL.find(x => x.id === tplId); const d = { id: uid(), name: name.trim(), view: 'table', created: Date.now(), props: tp.props.map(([n, type, opts, unit]) => ({ id: uid(), name: n, type, ...(opts ? { opts: opts.map(o => ({ ...o })) } : {}), ...(unit ? { unit } : {}) })), rows: [] }; (S.dbs ||= []).push(d); save(); return d; }
+BLOCKS.push({ id: 'dbe', label: 'Database', sub: 'Nuovo o già esistente, dentro la nota', k: 'database tabella kanban progetti', icon: ICX.db });
+BLOCK_CMD.dbe = async () => {
+  const ex = S.dbs || []; const w = ex.length ? await sheet('Database nella nota', [{ id: '__new', label: '+ Nuovo database' }, { sep: 1 }, ...ex.map(x => ({ id: x.id, label: x.name, sub: `${x.rows.length} righe` }))]) : '__new'; if (!w) return;
+  let d = dbOf(w); if (w === '__new') { const t = await sheet('Nuovo database', DB_TPL.map(x => ({ id: x.id, label: x.name, sub: x.props.slice(1).map(p => p[0]).join(' · ') }))); if (!t) return; const name = await dialog({ title: 'Nome del database', input: t === 'empty' ? (cur()?.title || '') : DB_TPL.find(x => x.id === t).name, ok: 'Crea' }); if (!name) return; d = await makeDb(t, name); }
+  restore(); placeBlock(`<figure class="dbe" contenteditable="false" data-db="${d.id}"></figure>`); renderEmbeds(ed); ed.dispatchEvent(new Event('input')); renderNav(); Snd.play('create');
+};
+/* telefono: scorri dal bordo sinistro per aprire il menu */
+(() => { let s = null;
+  addEventListener('touchstart', e => { if (innerWidth > 760 || e.touches.length !== 1) { s = null; return; } const t = e.touches[0]; s = t.clientX < 30 && $('#lightbox').hidden ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+  addEventListener('touchmove', e => { if (!s) return; const t = e.touches[0], dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y); if (dy > 45) s = null; else if (dx > 60) { s = null; if (document.body.dataset.view !== 'side') { Snd.play('move'); go('side'); } } }, { passive: true });
+  addEventListener('touchend', () => s = null, { passive: true });
+})();
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
@@ -2795,7 +2919,7 @@ $('#aiSave').addEventListener('click', async () => {
 $('#aiModel').addEventListener('change', e => { prefs().aiModel = e.target.value; save(); Snd.play('tap'); });
 $('#aiDel').addEventListener('click', () => { const p = prefs(); delete p.aiKey; delete p.aiModel; delete p.aiModels; save(); fillAiPrefs(); Snd.play('del'); toast('Chiave rimossa'); if (ui.bookTab === 'ai') renderBook(); });
 
-function render() { document.body.dataset.sel = ui.sel.type; renderNav(); renderList(); renderMain(); }
+function render() { dropLeft(); document.body.dataset.sel = ui.sel.type; renderNav(); renderList(); renderMain(); }
 
 /* ---------- avvio ---------- */
 (async () => {
@@ -2805,7 +2929,7 @@ function render() { document.body.dataset.sel = ui.sel.type; renderNav(); render
   if (!S.contacts) S.contacts = S.sample ? sampleContacts() : [];
   S.trash = (S.trash || []).filter(x => Date.now() - x.at < 30 * 864e5);
   S.days ||= {}; S.habits ||= [{ id: uid(), name: 'Movimento' }, { id: uid(), name: 'Lettura' }, { id: uid(), name: 'Dormito bene' }];
-  applyPrefs(); applyA11y(); AMB.vol = prefs().ambVol ?? .5;
+  applyPrefs(); applyA11y(); AMB.vol = prefs().ambVol ?? .5; migrateV31();
   try { navigator.storage?.persist?.(); } catch (e) {}
   ui.sel = { type: 'home', id: null }; if (window.innerWidth <= 760) document.body.dataset.view = 'main';
   render();
