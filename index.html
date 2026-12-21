@@ -269,6 +269,18 @@
 <!-- scheda riga database -->
 <div id="rowdlg" class="dlg" hidden><div class="sbox" role="dialog" aria-modal="true" aria-labelledby="rowT"><header><button class="done left" id="rowDel">Elimina</button><h2 id="rowT">Riga</h2><button id="rowDone" class="done">Fine</button></header><div id="rowBody"></div></div></div>
 
+<!-- lettore flottante (YouTube, PDF) -->
+<div id="vplayer" class="vplayer" hidden role="dialog" aria-label="Lettore">
+  <div class="vph"><span class="vpgrip" aria-hidden="true"></span><b id="vpTitle"></b>
+    <button id="vpTs" title="Inserisci il minuto nella nota" aria-label="Inserisci il minuto nella nota" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+    <button id="vpSplit" title="Schermo diviso" aria-label="Schermo diviso"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></button>
+    <button id="vpMin" title="Riduci" aria-label="Riduci"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="vpClose" title="Chiudi" aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div id="vpBody" class="vpbody"></div><span class="vpres" aria-hidden="true"></span>
+</div>
+<div id="lightbox" class="lightbox" hidden role="dialog" aria-label="Foto"><button class="lbx" id="lbClose" aria-label="Chiudi">✕</button><button class="lbn" id="lbPrev" aria-label="Precedente">‹</button><figure><img id="lbImg" alt=""><figcaption id="lbCap"></figcaption></figure><button class="lbn" id="lbNext" aria-label="Successiva">›</button></div>
+<input type="file" id="camIn" accept="image/*" capture="environment" hidden>
+
 <!-- pannello magie -->
 <aside id="magicPanel" class="mpanel" hidden aria-label="Magie">
   <header><h2>✦ Magie</h2><button class="done" id="mpClose">Chiudi</button></header>

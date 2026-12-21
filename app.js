@@ -201,7 +201,7 @@ function renderNav() {
   const item = (t, id, icon, name, ct) => `<div class="ni${on(t, id)}" role="button" tabindex="0" data-t="${t}" data-id="${id || ''}">${icon}<span class="nm">${esc(name)}</span><span class="ct">${ct}</span>${id ? `<button class="ed" data-edit="${t}" data-id="${id}" aria-label="Modifica ${esc(name)}">${SV.more}</button>` : ''}</div>`;
   $('#nav').innerHTML =
     `<div class="grp">${item('home', null, ICX.home, 'Home', '')}</div><div class="nh">Diario</div><div class="grp">${item('today', null, ICX.sun, 'Oggi', '')}${item('journal', null, ICX.cal, 'Diario', S.notes.filter(n => n.day).length)}${NAVX.diary(item)}</div>` +
-    `<div class="grp gap">${item('all', null, IC.all, 'Tutte le note', S.notes.length)}</div>` +
+    `<div class="grp gap">${item('all', null, IC.all, 'Tutte le note', S.notes.length)}${item('media', null, ICX.media, 'Multimedia', '')}</div>` +
     `<div class="nh">Rubrica</div><div class="grp">${item('contacts', null, IC.person, 'Contatti', S.contacts.length)}</div>` +
     `<div class="nh">Cartelle<button id="addFolder" aria-label="Nuova cartella" title="Nuova cartella">${SV.plus}</button></div>` +
     (S.folders.length ? `<div class="grp">${S.folders.map(f => item('folder', f.id, IC.folder, f.name, S.notes.filter(n => n.folderId === f.id).length)).join('')}</div>` : '<p class="sidehint">Nessuna cartella</p>') +
@@ -544,7 +544,8 @@ function checkTrigger() {
 function renderAc(r) {
   const q = ac.q.toLowerCase(), d = cur();
   if (ac.kind === '/') {
-    ac.items = BLOCKS.filter(b => !q || (b.label + ' ' + b.k).toLowerCase().includes(q)).map(b => ({ id: b.id, label: b.label, sub: b.sub, icon: b.icon }));
+    const rank = b => { const l = b.label.toLowerCase(); return !q ? 0 : l.startsWith(q) ? 0 : l.split(/\s+/).some(w => w.startsWith(q)) ? 1 : l.includes(q) ? 2 : 3; };
+    ac.items = BLOCKS.filter(b => !q || (b.label + ' ' + b.k).toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b)).map(b => ({ id: b.id, label: b.label, sub: b.sub, icon: b.icon }));
     if (!ac.items.length) return closeAc();
   } else if (ac.kind === '#') {
     ac.items = S.notes.filter(n => !n.secret && n.id !== d?.id && (n.title || 'senza titolo').toLowerCase().includes(q)).slice(0, 6)
@@ -667,6 +668,9 @@ $('#tbFile').addEventListener('change', async e => {
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-fopen]'); if (a) {
     e.preventDefault(); const [nid, fid] = a.dataset.fopen.split('|'); const f = (Vault.plain.get(nid) || note(nid) || contact(nid))?.files.find(x => x.id === fid); if (!f) return;
+    if (/pdf/.test(f.type) || /\.pdf$/i.test(f.name)) { openPDF(f); return; }
+    if (/^image\//.test(f.type)) { lightbox([{ src: f.data, n: null }], 0); return; }
+    if (/^audio\//.test(f.type)) { vpClose(true); vpOpen('audio', f.name); $('#vpBody').innerHTML = `<div class="vpaudio"><audio controls autoplay src="${f.data}"></audio></div>`; $('#vplayer').classList.add('small'); return; }
     fetch(f.data).then(r => r.blob()).then(bl => { const u = URL.createObjectURL(bl); const l = document.createElement('a'); l.href = u; l.target = '_blank'; l.rel = 'noopener'; l.click(); }).catch(() => {});
   }
   const d = e.target.closest('[data-fdel]'); if (d) { const n = cur(); n.files = n.files.filter(f => f.id !== d.dataset.fdel); touch(); fillEditor(n); }
@@ -2093,6 +2097,113 @@ function magicApply(a) {
 MORE.unshift(n => ({ id: 'magic', label: '✦ Magie…', sub: 'Riassumi, schema, flash card, piano di studio…' }));
 MORE_ACT.magic = () => openMagic();
 CMDS.push({ id: 'magic', l: 'Magie della nota', k: 'ai riassumi schema flashcard', run: () => { if ($('#editor').hidden) toast('Apri prima una nota'); else openMagic(); } });
+
+/* =====================================================================
+   MULTIMEDIA — YouTube (player ufficiale), PDF, galleria, audio
+   ===================================================================== */
+ICX.media = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg>';
+const ytId = u => (String(u).match(/(?:youtu\.be\/|v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/) || [])[1] || (/^[\w-]{11}$/.test(u) ? u : null);
+const fmtS = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+async function ytTitle(id) { try { const r = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}&format=json`); if (r.ok) return (await r.json()).title; } catch (e) {} return 'Video YouTube'; }
+async function insertYT() {
+  const u = await dialog({ title: 'Video YouTube', text: 'Incolla il link del video. Per cercarlo, apri YouTube, copia il link e torna qui.', input: '', ph: 'https://youtu.be/…', ok: 'Inserisci' }); if (u == null) return;
+  const id = ytId(u.trim()); if (!id) { Snd.play('err'); toast('Link YouTube non riconosciuto'); return; }
+  const t = navigator.onLine ? await ytTitle(id) : 'Video YouTube';
+  restore(); placeBlock(`<figure class="yt" contenteditable="false" data-yt="${id}" data-title="${esc(t)}"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy"><figcaption><span class="ytplay">▶</span>${esc(t)}</figcaption></figure>`); Snd.play('create');
+}
+/* lettore flottante */
+const VP = { kind: null, id: null, yt: null, split: false, pdf: null };
+let ytApi = null;
+function loadYTApi() { return ytApi ||= new Promise((res, rej) => { if (window.YT?.Player) return res(); const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { prev?.(); res(); }; const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.onerror = () => { ytApi = null; rej(); }; document.head.append(sc); setTimeout(() => rej(new Error('timeout')), 6000); }); }
+function vpOpen(kind, title) { const v = $('#vplayer'); VP.kind = kind; $('#vpTitle').textContent = title; v.hidden = false; v.classList.remove('min', 'closing'); v.classList.add('pop'); setTimeout(() => v.classList.remove('pop'), 500); $('#vpTs').hidden = kind !== 'yt'; Snd.play('open'); }
+async function playYT(id, title, start = 0) {
+  if (VP.kind === 'yt' && VP.id === id && VP.yt?.seekTo) { VP.yt.seekTo(start, true); VP.yt.playVideo?.(); $('#vplayer').classList.remove('min'); return; }
+  vpClose(true); VP.id = id; vpOpen('yt', title || 'Video'); $('#vpBody').innerHTML = '<div id="ytFrame"></div>';
+  try { await loadYTApi(); VP.yt = new YT.Player('ytFrame', { host: 'https://www.youtube-nocookie.com', videoId: id, playerVars: { autoplay: 1, start: Math.floor(start), playsinline: 1, rel: 0, modestbranding: 1 } }); }
+  catch (e) { VP.yt = null; $('#vpBody').innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0&start=${Math.floor(start)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="${esc(title || 'Video')}"></iframe>`; $('#vpTs').hidden = true; }
+}
+function vpClose(silent) { const v = $('#vplayer'); try { VP.yt?.destroy?.(); } catch (e) {} VP.yt = null; VP.id = null; VP.pdf = null; $('#vpBody').innerHTML = ''; if (!silent) { v.classList.add('closing'); setTimeout(() => { v.hidden = true; v.classList.remove('closing'); }, 200); Snd.play('close'); } else v.hidden = true; setSplit(false); }
+function setSplit(on) { VP.split = on; const v = $('#vplayer'), m = $('#main'); if (on) { m.prepend(v); m.classList.add('splitmode'); v.removeAttribute('style'); } else { document.body.append(v); m.classList.remove('splitmode'); } $('#vpSplit').classList.toggle('on', on); }
+$('#vpClose').addEventListener('click', () => vpClose());
+$('#vpMin').addEventListener('click', () => { if (VP.split) setSplit(false); $('#vplayer').classList.toggle('min'); Snd.play('tap'); });
+$('#vpSplit').addEventListener('click', () => { setSplit(!VP.split); Snd.play('move'); if (window.innerWidth <= 760 && VP.split) go('main'); });
+$('#vpTs').addEventListener('click', () => {
+  const t = VP.yt?.getCurrentTime?.(); if (t == null) { toast('Minuto non disponibile per questo video'); return; }
+  if ($('#editor').hidden || !cur()) { toast('Apri una nota per inserire il minuto'); return; }
+  restore(); exec('insertHTML', `<a class="ts" contenteditable="false" data-yt="${VP.id}" data-s="${Math.floor(t)}">▶ ${fmtS(t)}</a>&nbsp;`); Snd.play('link');
+});
+/* trascinare e ridimensionare */
+(() => { const v = $('#vplayer'); let d = null;
+  v.querySelector('.vph').addEventListener('pointerdown', e => { if (e.target.closest('button') || VP.split) return; const r = v.getBoundingClientRect(); d = { x: e.clientX - r.left, y: e.clientY - r.top, mode: 'move' }; v.setPointerCapture(e.pointerId); });
+  v.querySelector('.vpres').addEventListener('pointerdown', e => { if (VP.split) return; const r = v.getBoundingClientRect(); d = { w: r.width, h: r.height, x: e.clientX, y: e.clientY, mode: 'size' }; v.setPointerCapture(e.pointerId); e.stopPropagation(); });
+  v.addEventListener('pointermove', e => { if (!d) return; if (d.mode === 'move') { v.style.left = Math.max(0, Math.min(innerWidth - 120, e.clientX - d.x)) + 'px'; v.style.top = Math.max(0, Math.min(innerHeight - 60, e.clientY - d.y)) + 'px'; v.style.right = v.style.bottom = 'auto'; }
+    else { v.style.width = Math.max(260, d.w + e.clientX - d.x) + 'px'; v.style.height = Math.max(180, d.h + e.clientY - d.y) + 'px'; } });
+  v.addEventListener('pointerup', () => d = null);
+})();
+/* clic su video, minuti, file */
+document.addEventListener('click', e => {
+  const y = e.target.closest('figure.yt'); if (y) { e.preventDefault(); playYT(y.dataset.yt, y.dataset.title); return; }
+  const ts = e.target.closest('a.ts'); if (ts) { e.preventDefault(); playYT(ts.dataset.yt, 'Video', +ts.dataset.s); return; }
+}, true);
+/* PDF nel lettore */
+async function openPDF(f) {
+  vpClose(true); vpOpen('pdf', f.name); setSplit(window.innerWidth > 900); $('#vpBody').innerHTML = '<div class="pdfv"><p class="mnote">Apro il PDF…</p></div>';
+  try { await need('pdf'); const buf = await (await fetch(f.data)).arrayBuffer(), pdf = await pdfjsLib.getDocument({ data: buf }).promise; VP.pdf = pdf;
+    const box = $('#vpBody .pdfv'); box.innerHTML = `<div class="pdfbar"><span>${pdf.numPages} pagine</span><button class="pill" data-pz="-1">−</button><button class="pill" data-pz="1">+</button></div>` + Array.from({ length: pdf.numPages }, (_, i) => `<canvas data-pg="${i + 1}" aria-label="Pagina ${i + 1}"></canvas>`).join('');
+    VP.zoom = 1; const obs = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting && !en.target.dataset.done) { en.target.dataset.done = 1; drawPage(en.target); } }), { root: box, rootMargin: '400px' });
+    box.querySelectorAll('canvas').forEach(c => obs.observe(c));
+  } catch (e) { $('#vpBody').innerHTML = '<div class="mempty">Non riesco ad aprire questo PDF.</div>'; }
+}
+async function drawPage(c) { if (!VP.pdf) return; const pg = await VP.pdf.getPage(+c.dataset.pg), w = $('#vpBody').clientWidth - 24, vp0 = pg.getViewport({ scale: 1 }), sc = w / vp0.width * VP.zoom * (devicePixelRatio || 1), vp = pg.getViewport({ scale: sc });
+  c.width = vp.width; c.height = vp.height; c.style.width = (vp.width / (devicePixelRatio || 1)) + 'px'; await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; }
+$('#vpBody').addEventListener('click', e => { const z = e.target.closest('[data-pz]'); if (!z) return; VP.zoom = Math.max(.5, Math.min(3, VP.zoom + +z.dataset.pz * .25)); $('#vpBody').querySelectorAll('canvas').forEach(c => { if (c.dataset.done) drawPage(c); }); });
+/* galleria e lightbox */
+function mediaItems() {
+  const img = [], vid = [], aud = [], docs = [];
+  S.notes.filter(n => !n.secret).forEach(n => { const d = document.createElement('div'); d.innerHTML = n.html || '';
+    d.querySelectorAll('img').forEach(i => { if (!i.closest('figure.yt')) img.push({ src: i.getAttribute('src'), n }); });
+    d.querySelectorAll('figure.yt').forEach(f => vid.push({ id: f.dataset.yt, t: f.dataset.title || 'Video', n }));
+    d.querySelectorAll('figure.memo').forEach(f => aud.push({ src: f.querySelector('audio')?.getAttribute('src'), t: f.querySelector('figcaption')?.textContent || 'Memo vocale', n }));
+    (n.files || []).forEach(f => { if (/pdf/.test(f.type) || /\.pdf$/i.test(f.name)) docs.push({ f, n }); else if (/^audio\//.test(f.type)) aud.push({ src: f.data, t: f.name, n }); else if (/^image\//.test(f.type)) img.push({ src: f.data, n }); else docs.push({ f, n }); }); });
+  Object.entries(S.days || {}).forEach(([k, d]) => { if (d.photo) img.push({ src: d.photo, n: S.notes.find(x => x.day === k) || null, day: k }); });
+  return { img, vid, aud, docs };
+}
+let LB = { list: [], i: 0 };
+function lightbox(list, i) { LB = { list, i }; $('#lightbox').hidden = false; lbShow(); Snd.play('open'); }
+function lbShow() { const it = LB.list[LB.i]; if (!it) return; $('#lbImg').src = it.src; $('#lbCap').innerHTML = `${LB.i + 1} di ${LB.list.length}${it.n ? ` · <button class="wlink inl" data-lbnote="${it.n.id}">${esc(titleOf(it.n))}</button>` : it.day ? ' · ' + dayTitle(it.day) : ''}`; $('#lbImg').classList.remove('pop'); void $('#lbImg').offsetWidth; $('#lbImg').classList.add('pop'); }
+$('#lbClose').addEventListener('click', () => { $('#lightbox').hidden = true; Snd.play('close'); });
+$('#lbPrev').addEventListener('click', () => { LB.i = (LB.i - 1 + LB.list.length) % LB.list.length; lbShow(); Snd.play('move'); });
+$('#lbNext').addEventListener('click', () => { LB.i = (LB.i + 1) % LB.list.length; lbShow(); Snd.play('move'); });
+$('#lightbox').addEventListener('click', e => { const b = e.target.closest('[data-lbnote]'); if (b) { $('#lightbox').hidden = true; ui.sel = { type: 'all' }; openNote(b.dataset.lbnote); } else if (e.target.id === 'lightbox') $('#lbClose').click(); });
+document.addEventListener('keydown', e => { if ($('#lightbox').hidden) return; if (e.key === 'ArrowRight') $('#lbNext').click(); else if (e.key === 'ArrowLeft') $('#lbPrev').click(); else if (e.key === 'Escape') $('#lbClose').click(); });
+(() => { let x0 = null; $('#lightbox').addEventListener('pointerdown', e => x0 = e.clientX); $('#lightbox').addEventListener('pointerup', e => { if (x0 != null && Math.abs(e.clientX - x0) > 50) (e.clientX < x0 ? $('#lbNext') : $('#lbPrev')).click(); x0 = null; }); })();
+ed.addEventListener('dblclick', e => { const i = e.target.closest('img'); if (!i || i.closest('figure.yt')) return; const all = [...ed.querySelectorAll('img')].filter(x => !x.closest('figure.yt')).map(x => ({ src: x.src, n: null })); lightbox(all, all.findIndex(x => x.src === i.src)); });
+ui.mediaTab = 'img';
+PANES.media = {
+  title: () => 'Multimedia', direct: true, hideNew: true, list: () => '<p class="hint left">Foto, video, audio e documenti di tutte le tue note, in un solo posto. Le note segrete non compaiono.</p>',
+  main(el) {
+    const M = mediaItems(), T = [['img', 'Foto', M.img.length], ['vid', 'Video', M.vid.length], ['aud', 'Audio', M.aud.length], ['docs', 'Documenti', M.docs.length]];
+    $('#paneTools').innerHTML = '<button class="pill solid" data-mm="yt">+ Video YouTube</button>';
+    const body = { img: () => M.img.length ? `<div class="mgal">${M.img.map((x, i) => `<button class="mph" data-mimg="${i}" style="animation-delay:${Math.min(i, 20) * 20}ms"><img src="${x.src}" alt="" loading="lazy"></button>`).join('')}</div>` : '<div class="mempty">Nessuna foto ancora. Aggiungile nelle note o come foto del giorno.</div>',
+      vid: () => M.vid.length ? `<div class="gal">${M.vid.map(v => `<button class="gcard" data-mvid="${v.id}" data-t="${esc(v.t)}"><span class="gcov" style="background-image:url('https://i.ytimg.com/vi/${v.id}/hqdefault.jpg')"></span><b>${esc(v.t)}</b><small>${esc(titleOf(v.n))}</small></button>`).join('')}</div>` : '<div class="mempty">Nessun video. Nelle note scrivi “/video” oppure usa il pulsante qui sopra.</div>',
+      aud: () => M.aud.length ? `<div class="rems">${M.aud.map(a => `<div class="rem"><div class="rtx"><b>${esc(a.t)}</b><small>${esc(titleOf(a.n))}</small><audio controls preload="none" src="${a.src}"></audio></div></div>`).join('')}</div>` : '<div class="mempty">Nessun audio. Registra un memo vocale dal microfono nella barra di una nota.</div>',
+      docs: () => M.docs.length ? `<div class="rems">${M.docs.map((d, i) => `<button class="rem doc" data-mdoc="${i}"><span class="fi">${esc((d.f.name.split('.').pop() || '').slice(0, 4).toUpperCase())}</span><div class="rtx"><b>${esc(d.f.name)}</b><small>${esc(titleOf(d.n))} · ${size(d.f.size)}</small></div></button>`).join('')}</div>` : '<div class="mempty">Nessun documento allegato.</div>' };
+    el.innerHTML = `<div class="mhead"><div><small>Multimedia</small><h2>La tua galleria</h2></div><div class="seg2" role="radiogroup">${T.map(([k, l, c]) => `<button data-mtab="${k}" role="radio" aria-checked="${ui.mediaTab === k}">${l} <small>${c}</small></button>`).join('')}</div></div>${body[ui.mediaTab]()}`;
+    PANES.media.M = M;
+  },
+};
+$('#pane').addEventListener('click', async e => {
+  if (ui.sel.type !== 'media') return; const M = PANES.media.M, q = s => e.target.closest(s); let b;
+  if ((b = q('[data-mtab]'))) { ui.mediaTab = b.dataset.mtab; Snd.play('tap'); renderMain(); }
+  else if ((b = q('[data-mimg]'))) lightbox(M.img, +b.dataset.mimg);
+  else if ((b = q('[data-mvid]'))) playYT(b.dataset.mvid, b.dataset.t);
+  else if ((b = q('[data-mdoc]'))) { const d = M.docs[+b.dataset.mdoc]; if (/pdf/.test(d.f.type) || /\.pdf$/i.test(d.f.name)) openPDF(d.f); else { ui.sel = { type: 'all' }; openNote(d.n.id); } }
+  else if (q('[data-mm=yt]')) { const t = Date.now(), n = { id: uid(), title: 'Video', html: '<p><br></p>', folderId: null, files: [], tags: ['video'], created: t, updated: t }; S.notes.unshift(n); save(); ui.sel = { type: 'all' }; openNote(n.id); setTimeout(() => { caretIn(ed.firstElementChild); insertYT(); }, 200); }
+});
+/* blocchi "/" multimediali */
+BLOCKS.push({ id: 'yt', label: 'Video YouTube', sub: 'Guardalo accanto agli appunti', k: 'video youtube filmato', icon: ICX.media }, { id: 'cam', label: 'Scatta una foto', sub: 'Dalla fotocamera del dispositivo', k: 'foto fotocamera camera', icon: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg>' });
+BLOCK_CMD.yt = () => insertYT(); BLOCK_CMD.cam = () => $('#camIn').click();
+$('#camIn').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const src = await resizeImage(f); restore(); placeBlock(`<p><img src="${src}" alt="Foto"></p>`); Snd.play('done'); } catch (x) { toast(x.message); } });
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
