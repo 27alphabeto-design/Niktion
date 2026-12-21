@@ -53,7 +53,7 @@ const Snd = {
 };
 try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) {}
 let toastT;
-function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2200); }
+function toast(t, act) { const el = $('#toast'); el.textContent = t; if (act) { const b = document.createElement('button'); b.textContent = act.l; b.onclick = () => { el.hidden = true; act.run(); }; el.append(b); } el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, act ? 6000 : 2200); }
 
 /* ---------- note segrete: cifratura AES-256-GCM, chiave da PBKDF2-SHA256 ----------
    La password non viene mai salvata. Su disco restano solo: sale, numero di iterazioni,
@@ -1890,6 +1890,210 @@ $('#paneBody').addEventListener('dragover', e => { const w = e.target.closest?.(
 $('#paneBody').addEventListener('drop', e => { const w = e.target.closest?.('.wg'); if (!w || !hDrag) return; e.preventDefault(); const it = homeCfg().items, a = it.findIndex(x => x.id === hDrag), b = it.findIndex(x => x.id === w.dataset.w); const [m] = it.splice(a, 1); it.splice(b, 0, m); hDrag = null; save(); Snd.play('move'); renderMain(); });
 $('#paneBody').addEventListener('dragend', () => { hDrag = null; document.querySelectorAll('.wg.drag,.wg.over').forEach(x => x.classList.remove('drag', 'over')); });
 
+/* =====================================================================
+   MAGIE — motore di azioni contestuali
+   Ogni magia: { id, cat, n (nome), d (descrizione), ic, when(ctx), local?(ctx) → risultato, ai?(ctx) → prompt, out }
+   Risultato: { html } da inserire, oppure { run } per azioni dirette. AI solo con chiave e mai sulle note segrete.
+   ===================================================================== */
+const MCAT = { note: 'Note', studio: 'Studio', diario: 'Diario', contatti: 'Contatti', creative: 'Creatività', smart: 'Intelligenti' };
+const MI = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
+const MIC = { sum: MI('<path d="M4 6h16M4 12h10M4 18h6"/>'), exp: MI('<path d="M4 6h16M4 12h16M4 18h16M18 15l3 3-3 3"/>'), pen: MI('<path d="M4 20h4L19 9l-4-4L4 16z"/>'), chk: MI('<path d="M5 12l4 4 10-10"/>'), q: MI('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01"/>'), key: MI('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'), link: MI('<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>'), map: MI('<circle cx="12" cy="12" r="3"/><circle cx="4" cy="5" r="2"/><circle cx="20" cy="5" r="2"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="19" r="2"/><path d="M6 6l4 4M18 6l-4 4M6 18l4-4M18 18l-4-4"/>'), card: MI('<rect x="3" y="6" width="13" height="15" rx="2"/><path d="M8 3h11a2 2 0 012 2v12"/>'), cal: ICX.cal, bulb: MI('<path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/>'), user: IC.person, star: ICX.spark, warn: MI('<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>'), tag: ICX.tag };
+const textOf = ctx => ctx.sel || blocks(ctx.html).join('\n');
+const sectionsOf = html => { const d = document.createElement('div'); d.innerHTML = html || ''; const out = []; let cur = null;
+  [...d.children].forEach(el => { if (/^H[12]$/.test(el.tagName)) { cur = { t: el.textContent.trim(), html: '' }; out.push(cur); } else if (cur) cur.html += el.outerHTML; });
+  return out.filter(x => x.t); };
+const termsOf = (t, n = 10) => { const f = {}; (t.toLowerCase().match(/[\p{L}]{5,}/gu) || []).forEach(w => { if (!STOP.has(w)) f[w] = (f[w] || 0) + 1; }); return Object.entries(f).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]); };
+const boldOf = html => { const d = document.createElement('div'); d.innerHTML = html || ''; return [...new Set([...d.querySelectorAll('b,strong')].map(b => b.textContent.trim()).filter(x => x.length > 2 && x.length < 60 && !/:$/.test(x)))]; };
+const sentOf = t => (t.match(/[^.!?…\n]+[.!?…]?/g) || []).map(x => x.trim()).filter(x => x.length > 12);
+function mdx(t) {
+  const lines = t.replace(/\r/g, '').split('\n'); let h = '', stack = [];
+  const close = to => { while (stack.length > to) h += stack.pop(); };
+  const inl = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|\W)\*(?!\s)(.+?)\*(?=\W|$)/g, '$1<i>$2</i>');
+  lines.forEach(l => {
+    const m = l.match(/^(\s*)(?:[-*•]|\d+[.)])\s+(\[( |x)\]\s+)?(.*)$/i);
+    if (m) { const lvl = Math.floor(m[1].replace(/\t/g, '  ').length / 2) + 1, todo = !!m[2];
+      while (stack.length < lvl) { h += todo ? '<ul class="todo">' : '<ul>'; stack.push('</ul>'); } close(lvl);
+      h += `<li${todo && m[3].toLowerCase() === 'x' ? ' class="done"' : ''}>${inl(m[4])}</li>`; return; }
+    close(0);
+    const hd = l.match(/^(#{1,4})\s+(.*)/); if (hd) { h += `<h${hd[1].length <= 2 ? 1 : 2}>${inl(hd[2])}</h${hd[1].length <= 2 ? 1 : 2}>`; return; }
+    if (/^>\s?/.test(l)) { h += `<blockquote><p>${inl(l.replace(/^>\s?/, ''))}</p></blockquote>`; return; }
+    if (l.trim()) h += `<p>${inl(l)}</p>`;
+  });
+  close(0); return h;
+}
+async function aiGen(sys, user, temp = .6) {
+  const p = prefs(); if (!p.aiModel) { p.aiModel = (await aiModels(p.aiKey))[0]; save(); }
+  const r = await fetch(`${AI_URL}/${encodeURIComponent(p.aiModel)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.aiKey },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: 'Sei una magia dell’app di appunti Niktion. Rispondi sempre in italiano, solo con il risultato richiesto, senza preamboli né conclusioni. Usa Markdown semplice: ## per i titoli, "- " per gli elenchi (rientro di 2 spazi per i sottolivelli), "- [ ] " per le cose da fare, **grassetto**. ' + sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature: temp } }) });
+  if (!r.ok) throw new Error(aiErr(r.status, (await r.json().catch(() => ({})))?.error?.message));
+  const j = await r.json(); return (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('').trim();
+}
+const fmtD = d => cap(d.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }));
+const MAGIC = [
+  /* NOTE */
+  { id: 'sum', cat: 'note', n: 'Riassumi', d: 'Le idee principali in poche righe', ic: MIC.sum, ai: c => ['Riassumi il testo in 3-6 punti essenziali.', textOf(c)],
+    local: c => { const ss = sentOf(textOf(c)), tf = termsOf(textOf(c), 30); const sc = ss.map((x, i) => ({ x, i, s: tf.filter(w => x.toLowerCase().includes(w)).length / Math.sqrt(x.length / 40 + 1) })); return { html: '<h2>Riassunto</h2><ul>' + sc.sort((a, b) => b.s - a.s).slice(0, 5).sort((a, b) => a.i - b.i).map(y => `<li>${esc(y.x)}</li>`).join('') + '</ul>' }; } },
+  { id: 'expand', cat: 'note', n: 'Espandi un concetto', d: 'Sviluppa il testo selezionato con dettagli ed esempi', ic: MIC.exp, ai: c => ['Espandi il concetto con spiegazioni, esempi concreti e possibili sviluppi, mantenendo lo stile dell’autrice.', textOf(c)] },
+  { id: 'rewrite', cat: 'note', n: 'Riscrivi', d: 'Più chiaro e scorrevole, stesso significato', ic: MIC.pen, replace: 1, ai: c => ['Riscrivi il testo in modo più chiaro e scorrevole, senza cambiarne il significato.', textOf(c)] },
+  { id: 'fix', cat: 'note', n: 'Correggi', d: 'Ortografia, accenti, spazi e punteggiatura', ic: MIC.chk, replace: 1, ai: c => ['Correggi solo ortografia, grammatica e punteggiatura. Non cambiare lo stile. Restituisci solo il testo corretto.', textOf(c)],
+    local: c => { const t = textOf(c).replace(/[ \t]{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').replace(/([,.;:!?])(?=[\p{L}])/gu, '$1 ').replace(/\bperchè\b/g, 'perché').replace(/\bpoichè\b/g, 'poiché').replace(/\bè'/g, 'è').replace(/\bpò\b/g, 'po’').replace(/\bqual'è\b/gi, 'qual è').replace(/(^|[.!?]\s+)(\p{Ll})/gu, (m, a, b) => a + b.toUpperCase());
+      return { html: t.split('\n').filter(Boolean).map(x => `<p>${esc(x)}</p>`).join(''), note: 'Correzione automatica di base. Con l’AI la correzione è completa.' }; } },
+  { id: 'tone', cat: 'note', n: 'Cambia tono', d: 'Formale, amichevole, professionale, poetico…', ic: MIC.pen, replace: 1, opts: ['Formale', 'Amichevole', 'Professionale', 'Entusiasta', 'Poetico', 'Sintetico'], ai: (c, o) => [`Riscrivi il testo con un tono ${o.toLowerCase()}.`, textOf(c)] },
+  { id: 'outline', cat: 'note', n: 'Trasforma in schema', d: 'Una struttura a punti, con sottolivelli', ic: MIC.sum, ai: c => ['Trasforma il testo in uno schema gerarchico a punti, con sottolivelli.', textOf(c)],
+    local: c => { const sec = sectionsOf(c.html); return { html: sec.length ? '<ul>' + sec.map(x => `<li><b>${esc(x.t)}</b><ul>${sentOf(blocks(x.html).join(' ')).slice(0, 3).map(y => `<li>${esc(y)}</li>`).join('')}</ul></li>`).join('') + '</ul>' : '<ul>' + sentOf(textOf(c)).slice(0, 12).map(y => `<li>${esc(y)}</li>`).join('') + '</ul>' }; } },
+  { id: 'check', cat: 'note', n: 'Trasforma in checklist', d: 'Ogni frase o riga diventa una cosa da fare', ic: MIC.chk, local: c => ({ html: '<ul class="todo">' + (c.sel ? c.sel.split(/\n|(?<=[.;])\s+/) : blocks(c.html)).map(x => x.trim().replace(/[.;]$/, '')).filter(Boolean).slice(0, 40).map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' }) },
+  { id: 'quest', cat: 'note', n: 'Genera domande', d: 'Domande per riflettere o ripassare', ic: MIC.q, ai: c => ['Scrivi 6-8 domande utili per ripassare e approfondire il testo, dalla più semplice alla più complessa.', textOf(c)],
+    local: c => { const qs = [...sectionsOf(c.html).map(x => `Che cosa sai di “${x.t}”?`), ...boldOf(c.html).map(b => `Che cosa significa “${b}”?`), ...termsOf(textOf(c), 4).map(w => `Che ruolo ha “${w}” in questo argomento?`)]; return { html: '<h2>Domande</h2><ol>' + qs.slice(0, 8).map(q => `<li>${esc(q)}</li>`).join('') + '</ol>' }; } },
+  { id: 'keys', cat: 'note', n: 'Estrai concetti chiave', d: 'Le parole e i concetti più importanti', ic: MIC.key, ai: c => ['Estrai 5-10 concetti chiave, ognuno con una spiegazione di una riga.', textOf(c)],
+    local: c => { const b = boldOf(c.html), t = termsOf(textOf(c), 10); return { html: '<h2>Concetti chiave</h2><ul>' + [...b, ...t.filter(x => !b.some(y => y.toLowerCase().includes(x)))].slice(0, 10).map(x => `<li><b>${esc(x)}</b></li>`).join('') + '</ul>' }; } },
+  { id: 'links', cat: 'note', n: 'Collega ad altre note', d: 'Trova note simili e aggiunge i collegamenti', ic: MIC.link, local: c => { const tf = termsOf(textOf(c), 15);
+      const sim = S.notes.filter(n => n.id !== c.id && !n.secret && !n.archived).map(n => { const t = (n.title + ' ' + strip(n.html)).toLowerCase(); return { n, s: tf.filter(w => t.includes(w)).length, w: tf.filter(w => t.includes(w)).slice(0, 3) }; }).filter(x => x.s >= 2).sort((a, b) => b.s - a.s).slice(0, 6);
+      return sim.length ? { html: '<h2>Note collegate</h2><ul>' + sim.map(x => `<li>${lnk('n', x.n.id, '#' + titleOf(x.n))} — in comune: ${esc(x.w.join(', '))}</li>`).join('') + '</ul>' } : { msg: 'Non ho trovato note abbastanza simili, per ora.' }; } },
+  { id: 'contra', cat: 'note', n: 'Trova contraddizioni', d: 'Punti incoerenti o affermazioni in conflitto', ic: MIC.warn, ai: c => ['Individua contraddizioni, incoerenze o affermazioni in conflitto nel testo. Per ognuna cita le due parti e spiega in una riga. Se non ce ne sono, dillo.', textOf(c)] },
+  { id: 'mmap', cat: 'note', n: 'Mappa concettuale', d: 'Il contenuto come albero di idee collegate', ic: MIC.map, ai: c => ['Crea una mappa concettuale come elenco annidato: il primo punto è il tema centrale, poi rami e sotto-rami (massimo 3 livelli, parole brevi).', textOf(c)],
+    local: c => { const sec = sectionsOf(c.html); const kids = sec.length ? sec.map(x => `<li>${esc(x.t)}<ul>${termsOf(blocks(x.html).join(' '), 3).map(w => `<li>${esc(w)}</li>`).join('')}</ul></li>`) : termsOf(textOf(c), 6).map(w => `<li>${esc(w)}</li>`);
+      return { html: `<ul class="mmap"><li><b>${esc(c.title || 'Tema')}</b><ul>${kids.join('')}</ul></li></ul>` }; }, post: h => h.replace(/^<ul>/, '<ul class="mmap">') },
+  { id: 'cards', cat: 'note', n: 'Trasforma in flash card', d: 'Ogni sezione diventa una carta in un nuovo libro', ic: MIC.card, local: c => ({ run: () => { const sec = sectionsOf(c.html); if (sec.length < 2) { toast('Servono almeno due titoli o sottotitoli nella nota'); return; }
+      const now = Date.now(), ids = sec.map(x => { const n = { id: uid(), title: x.t, html: x.html || '<p><br></p>', folderId: null, files: [], parent: c.id, created: now, updated: now }; S.notes.unshift(n); return n.id; });
+      const b = { id: uid(), title: 'Flash card · ' + (c.title || 'Nota'), chapters: ids, magic: ['flash', 'quiz', 'progress'] }; S.books.push(b); save(); Snd.play('magic'); ui.bookTab = 'flash'; navTo('book', b.id); go('main'); toast(`${ids.length} carte create`); } }) },
+  /* STUDIO */
+  { id: 'simple', cat: 'studio', n: 'Spiegazione semplice', d: 'Come se lo spiegassi a un amico', ic: MIC.bulb, ai: c => ['Spiega il contenuto in modo semplicissimo, con un’analogia della vita quotidiana e senza gergo.', textOf(c)] },
+  { id: 'deep', cat: 'studio', n: 'Spiegazione approfondita', d: 'Dettagli, cause, conseguenze ed esempi', ic: MIC.exp, ai: c => ['Spiega il contenuto in modo approfondito: definizioni, cause, conseguenze, esempi ed errori comuni.', textOf(c)] },
+  { id: 'tutor', cat: 'studio', n: 'Tutor personale', d: 'Lezione guidata con domanda finale', ic: MIC.user, ai: c => ['Agisci come un tutor paziente: spiega il contenuto in 3 passaggi progressivi e chiudi con una domanda di verifica.', textOf(c)] },
+  { id: 'exam', cat: 'studio', n: 'Interrogazione simulata', d: 'Domande una alla volta, con la risposta da scoprire', ic: MIC.q, quiz: 1, ai: c => ['Prepara 6 domande da interrogazione sul testo. Formato: per ogni domanda una riga "D: domanda" e la riga successiva "R: risposta attesa breve".', textOf(c)],
+    local: c => { const sec = sectionsOf(c.html); const qa = sec.length ? sec.map(x => ({ q: `Parlami di “${x.t}”.`, a: blocks(x.html).join(' ').slice(0, 400) })) : boldOf(c.html).map(b => ({ q: `Che cos’è “${b}”?`, a: (sentOf(textOf(c)).find(s => s.includes(b)) || '') })); return { qa: qa.filter(x => x.a).slice(0, 8) }; } },
+  { id: 'gloss', cat: 'studio', n: 'Glossario automatico', d: 'I termini con la loro definizione', ic: MIC.tag, ai: c => ['Crea un glossario dei termini importanti: "- **termine**: definizione breve", in ordine alfabetico.', textOf(c)],
+    local: c => { const t = textOf(c), b = boldOf(c.html); if (!b.length) return { msg: 'Metti in grassetto i termini importanti: il glossario li raccoglierà con la frase in cui compaiono.' };
+      return { html: '<h2>Glossario</h2><ul>' + b.sort((x, y) => x.localeCompare(y, 'it')).map(x => `<li><b>${esc(x)}</b>: ${esc((sentOf(t).find(s => s.includes(x)) || '').slice(0, 200))}</li>`).join('') + '</ul>' }; } },
+  { id: 'plan', cat: 'studio', n: 'Piano di studio', d: 'Distribuisce gli argomenti fino alla data dell’esame', ic: MIC.cal, ask: { t: 'Data dell’esame', type: 'date' }, local: (c, o) => {
+      const end = kdate(o), today = new Date(); today.setHours(0, 0, 0, 0); const days = Math.max(1, Math.round((end - today) / DAY) - 1);
+      const b = S.books.find(x => x.chapters.includes(c.id)); let topics = sectionsOf(c.html).map(x => x.t); if (b && topics.length < 2) topics = chapterViews(b).filter(x => x.v).map(x => x.v.title || 'Capitolo');
+      if (!topics.length) topics = termsOf(textOf(c), 6); const per = Math.ceil(topics.length / Math.max(1, days - 1)), plan = [];
+      for (let i = 0, d = 0; i < topics.length; i += per, d++) { const dd = new Date(today); dd.setDate(dd.getDate() + d); plan.push({ d: dd, t: 'Studia: ' + topics.slice(i, i + per).join(', ') }); }
+      const last = new Date(end); last.setDate(last.getDate() - 1); plan.push({ d: last, t: 'Ripasso generale e domande di verifica' });
+      return { html: `<h2>Piano di studio · esame ${fmtD(end)}</h2><ul class="todo">` + plan.map(x => `<li><b>${fmtD(x.d)}</b> — ${esc(x.t)}</li>`).join('') + '</ul>', reminders: plan.map(x => ({ title: x.t, at: dkey(x.d) + 'T09:00' })) }; } },
+  /* DIARIO */
+  { id: 'week', cat: 'diario', n: 'Analisi della settimana', d: 'Umore, abitudini, temi ricorrenti', ic: ICX.chart, run: () => { navTo('ask'); go('main'); askDiary('Riassumi la mia settimana'); } },
+  { id: 'month', cat: 'diario', n: 'Riepilogo mensile', d: 'Com’è andato il mese', ic: MIC.cal, run: () => { navTo('ask'); go('main'); askDiary('Com’è andato il mese?'); } },
+  { id: 'moodlink', cat: 'diario', n: 'Umore e attività', d: 'Quali abitudini ti fanno stare meglio', ic: ICX.chart, run: () => { navTo('ask'); go('main'); askDiary('Che legame c’è tra umore e abitudini?'); } },
+  { id: 'recur', cat: 'diario', n: 'Ricorrenze', d: 'Parole e temi che tornano nel diario', ic: MIC.key, local: () => { const ds = S.notes.filter(n => n.day && !n.secret); if (ds.length < 2) return { msg: 'Servono almeno due pagine di diario.' }; const tf = termsOf(ds.map(n => strip(n.html)).join(' '), 12);
+      return { html: '<h2>Temi ricorrenti</h2><ul>' + tf.map(w => { const dd = ds.filter(n => strip(n.html).toLowerCase().includes(w)); return `<li><b>${esc(w)}</b> — ${dd.length} pagine, l’ultima ${fmtD(kdate(dd.map(x => x.day).sort().pop()))}</li>`; }).join('') + '</ul>' }; } },
+  { id: 'evo', cat: 'diario', n: 'Evoluzione dei pensieri', d: 'Come è cambiato nel tempo ciò che scrivi su un tema', ic: MIC.exp, ask: { t: 'Su quale tema?', ph: 'Es. lavoro, studio, fotografia' }, ai: (c, o) => [`Analizza come cambiano nel tempo i pensieri sul tema "${o}" nelle pagine di diario, in ordine di data. Evidenzia svolte e costanti.`, S.notes.filter(n => n.day && !n.secret).sort((a, b) => a.day.localeCompare(b.day)).map(n => `[${n.day}] ${strip(n.html)}`).join('\n').slice(0, 400000)] },
+  { id: 'reflect', cat: 'diario', n: 'Domande di riflessione', d: 'Spunti per scrivere di più', ic: MIC.q, ai: c => ['Scrivi 4 domande di riflessione personali e gentili, ispirate al testo.', textOf(c) || 'diario di oggi'],
+    local: () => ({ html: '<h2>Per riflettere</h2><ul>' + [0, 1, 2].map(i => `<li>${PROMPTS[seeded(PROMPTS.length, 11 + i * 3)]}</li>`).join('') + '</ul>' }) },
+  { id: 'memories', cat: 'diario', n: 'Ricordi di oggi', d: 'Questo giorno negli anni passati', ic: MIC.cal, run: () => { navTo('journal'); } },
+  /* CONTATTI */
+  { id: 'cnotes', cat: 'contatti', n: 'Note collegate', d: 'Tutte le note che citano questa persona', ic: MIC.link, local: c => { const ns = S.notes.filter(n => !n.secret && (n.html || '').includes(`data-lc="${c.id}"`)); return ns.length ? { html: '<h2>Note collegate</h2><ul>' + ns.map(n => `<li>${lnk('n', n.id, '#' + titleOf(n))} — ${esc(fmtDate(n.updated))}</li>`).join('') + '</ul>' } : { msg: 'Nessuna nota cita ancora questa persona. Usa @ nelle note.' }; } },
+  { id: 'meet', cat: 'contatti', n: 'Prepara un incontro', d: 'Cosa sai, cosa è in sospeso, cosa chiedere', ic: MIC.user, ai: c => ['Prepara una scheda per un incontro con questa persona: cosa sappiamo, cose in sospeso, 3 domande da fare, obiettivo dell’incontro.', contactBrief(c)],
+    local: c => ({ html: `<h2>Incontro con ${esc(c.title)}</h2><h2>Cosa so</h2><p>${esc(strip(contact(c.id).html).slice(0, 300)) || '—'}</p><h2>Da chiedere</h2><ul class="todo"><li><br></li></ul><h2>Obiettivo</h2><p><br></p>` }) },
+  { id: 'crem', cat: 'contatti', n: 'Promemoria per questa persona', d: 'Richiamare, scrivere, consegnare…', ic: ICX.bell, run: c => newReminder({ id: null, title: 'Contattare ' + c.title }) },
+  { id: 'chist', cat: 'contatti', n: 'Storico collaborazioni', d: 'Le righe dei database collegate a questa persona', ic: ICX.db, local: c => { const out = []; (S.dbs || []).forEach(d => { const cp = d.props.filter(p => p.type === 'contact'); d.rows.forEach(r => { if (cp.some(p => r.c[p.id] === c.id)) out.push({ d, r }); }); });
+      return out.length ? { html: '<h2>Collaborazioni</h2><ul>' + out.map(x => `<li><b>${esc(rowTitle(x.d, x.r))}</b> — ${esc(x.d.name)}${x.d.props.filter(p => ['date', 'status', 'number'].includes(p.type) && x.r.c[p.id] != null).map(p => ' · ' + esc(fmtVal(p, x.r.c[p.id]))).join('')}</li>`).join('') + '</ul>' } : { msg: 'Nessuna riga di database collegata. Aggiungi una proprietà Contatto (es. in Collaborazioni).' }; } },
+  { id: 'card', cat: 'contatti', n: 'Scheda professionale', d: 'Un profilo ordinato, pronto da condividere', ic: MIC.card, ai: c => ['Scrivi una breve scheda professionale (presentazione di 3 righe, competenze, contatti) basata solo su questi dati.', contactBrief(c)],
+    local: c => { const x = contact(c.id); return { html: `<h2>${esc(cName(x))}</h2>${x.stage ? `<p><i>${esc(x.stage)}</i></p>` : ''}<ul>${[x.email && 'Email: ' + x.email, x.phone && 'Telefono: ' + x.phone, x.web && 'Sito: ' + x.web].filter(Boolean).map(y => `<li>${esc(y)}</li>`).join('')}</ul><p>${esc(strip(x.html).slice(0, 300))}</p>` }; } },
+  /* CREATIVITÀ */
+  { id: 'ideas', cat: 'creative', n: 'Generatore di idee', d: '10 idee a partire dal testo o da un tema', ic: MIC.bulb, ask: { t: 'Tema (facoltativo)', ph: 'Lascia vuoto per usare la nota', optional: 1 }, ai: (c, o) => ['Genera 10 idee originali e concrete, una per riga, con un titolo in grassetto e una frase di spiegazione.', o || textOf(c)] },
+  { id: 'brain', cat: 'creative', n: 'Brainstorming', d: 'Punti di vista, domande e associazioni', ic: MIC.map, ai: c => ['Fai un brainstorming: associazioni libere, domande "e se…", punti di vista opposti, raggruppati per categoria.', textOf(c)] },
+  { id: 'proj', cat: 'creative', n: 'Da idea a progetto', d: 'Obiettivo, fasi, attività e scadenze', ic: ICX.db, ai: c => ['Trasforma l’idea in un progetto operativo: obiettivo, risultato atteso, fasi, attività come checklist "- [ ]", risorse, rischi.', textOf(c)],
+    local: c => { const lines = (c.sel ? c.sel.split('\n') : blocks(c.html)).map(x => x.trim()).filter(x => x.length > 2).slice(0, 15);
+      return { html: `<h2>Obiettivo</h2><p>${esc(c.title || 'Progetto')}</p><h2>Attività</h2><ul class="todo">${lines.map(l => `<li>${esc(l)}</li>`).join('') || '<li><br></li>'}</ul><h2>Scadenza</h2><p><br></p>`, toDb: lines }; } },
+  { id: 'names', cat: 'creative', n: 'Generatore di nomi', d: 'Nomi per progetti, eventi, prodotti', ic: MIC.tag, ai: c => ['Proponi 15 nomi brevi e memorabili, in italiano o inglese, con una riga che spiega ognuno.', textOf(c)],
+    local: c => { const t = termsOf(textOf(c), 6), pre = ['Atelier', 'Studio', 'Casa', 'Officina', 'Laboratorio', 'Rotta'], suf = ['lab', 'ia', 'ora', 'ista', 'one']; const out = [];
+      t.forEach((w, i) => { out.push(cap(w.slice(0, 5)) + suf[i % suf.length]); out.push(pre[i % pre.length] + ' ' + cap(w)); }); return { html: '<h2>Nomi</h2><ul>' + [...new Set(out)].slice(0, 12).map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' }; } },
+  { id: 'copy', cat: 'creative', n: 'Copywriting', d: 'Post, didascalia o testo promozionale', ic: MIC.pen, opts: ['Post Instagram', 'Didascalia foto', 'Newsletter', 'Comunicato breve', 'Descrizione evento'], ai: (c, o) => [`Scrivi un testo per: ${o}. Accattivante ma autentico, con una chiusura che invita all’azione.`, textOf(c)] },
+  { id: 'story', cat: 'creative', n: 'Storytelling', d: 'Racconta il contenuto come una storia', ic: MIC.sum, ai: c => ['Racconta il contenuto come una breve storia coinvolgente, con un inizio, una svolta e una chiusura.', textOf(c)] },
+  { id: 'concept', cat: 'creative', n: 'Concept', d: 'Un concept creativo con titolo, idea e mood', ic: MIC.star, ai: c => ['Sviluppa un concept creativo: titolo, idea centrale in una frase, mood (colori, luce, atmosfera), 3 immagini o scene chiave, pubblico.', textOf(c)] },
+  { id: 'organize', cat: 'creative', n: 'Organizza le idee', d: 'Raggruppa gli appunti sparsi per tema', ic: MIC.map, ai: c => ['Organizza questi appunti sparsi in gruppi tematici con un titolo per gruppo, senza perdere nessuna idea.', textOf(c)],
+    local: c => { const items = blocks(c.html).filter(x => x.length > 3), tf = termsOf(items.join(' '), 6), g = {}; items.forEach(x => { const k = tf.find(w => x.toLowerCase().includes(w)) || 'altro'; (g[k] ||= []).push(x); });
+      return { html: Object.entries(g).map(([k, v]) => `<h2>${esc(cap(k))}</h2><ul>${v.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('') }; } },
+  /* INTELLIGENTI */
+  { id: 'tasks', cat: 'smart', n: 'Estrai attività', d: 'Trova le cose da fare scritte nel testo', ic: MIC.chk, local: c => { const t = sentOf(textOf(c)).filter(s => /\b(devo|dovrei|bisogna|ricordar|da fare|entro|chiamare|scrivere|inviare|preparare|comprare|prenotare|finire|consegnare)\b/i.test(s));
+      return t.length ? { html: '<h2>Da fare</h2><ul class="todo">' + t.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' } : { msg: 'Non ho trovato attività. Le riconosco da parole come “devo”, “entro”, “chiamare”, “preparare”.' }; } },
+  { id: 'dates', cat: 'smart', n: 'Trova date e scadenze', d: 'Le date nel testo, pronte da trasformare in promemoria', ic: MIC.cal, local: c => { const t = textOf(c), M = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'], y = new Date().getFullYear(), out = [];
+      for (const m of t.matchAll(/\b(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?\b/g)) { const yy = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : y; out.push({ d: new Date(yy, m[2] - 1, m[1]), s: m[0] }); }
+      for (const m of t.matchAll(new RegExp(`\\b(\\d{1,2})\\s+(${M.join('|')})(?:\\s+(\\d{4}))?`, 'gi'))) out.push({ d: new Date(m[3] ? +m[3] : y, M.indexOf(m[2].toLowerCase()), +m[1]), s: m[0] });
+      const ok = out.filter(x => !isNaN(x.d)); if (!ok.length) return { msg: 'Non ho trovato date nel testo.' };
+      return { html: '<h2>Date trovate</h2><ul>' + ok.map(x => `<li><b>${fmtD(x.d)}</b> — “${esc((sentOf(t).find(s => s.includes(x.s)) || x.s).slice(0, 120))}”</li>`).join('') + '</ul>', reminders: ok.map(x => ({ title: (sentOf(t).find(s => s.includes(x.s)) || 'Scadenza').slice(0, 80), at: dkey(x.d) + 'T09:00' })) }; } },
+  { id: 'read', cat: 'smart', n: 'Leggibilità', d: 'Parole, tempo di lettura, frasi troppo lunghe', ic: MIC.sum, local: c => { const t = textOf(c), w = words(t), ss = sentOf(t), long = ss.filter(s => words(s) > 30);
+      return { html: `<h2>Leggibilità</h2><ul><li><b>${w}</b> parole · ${Math.max(1, Math.round(w / 200))} min di lettura</li><li><b>${ss.length}</b> frasi, in media ${ss.length ? Math.round(w / ss.length) : 0} parole</li><li><b>${long.length}</b> frasi lunghe (oltre 30 parole)</li></ul>${long.slice(0, 3).map(s => `<blockquote><p>${esc(s)}</p></blockquote>`).join('')}`, nomut: 1 }; } },
+  { id: 'translate', cat: 'smart', n: 'Traduci', d: 'In inglese, spagnolo, francese o tedesco', ic: MIC.link, opts: ['Inglese', 'Spagnolo', 'Francese', 'Tedesco', 'Italiano'], ai: (c, o) => [`Traduci il testo in ${o.toLowerCase()}, mantenendo tono e formattazione.`, textOf(c)] },
+];
+function contactBrief(c) { const x = contact(c.id); return `Nome: ${cName(x)}${x.stage ? ' (' + x.stage + ')' : ''}\nEmail: ${x.email || '-'}\nTelefono: ${x.phone || '-'}\nAppunti: ${strip(x.html)}\nNote che la citano:\n` + S.notes.filter(n => !n.secret && (n.html || '').includes(`data-lc="${x.id}"`)).map(n => `- ${n.title}: ${strip(n.html).slice(0, 400)}`).join('\n'); }
+function magicCtx() {
+  const c = cur(); if (!c) return null; const contactCard = isC(c), meta = contactCard ? null : note(c.id);
+  let sel = ''; const sl = getSelection(); if (range && !range.collapsed && ed.contains(range.commonAncestorContainer)) sel = range.toString().trim();
+  return { id: c.id, title: contactCard ? cName(c) : c.title, html: c.html, sel, contact: contactCard, day: meta?.day, secret: !!meta?.secret, inBook: !contactCard && S.books.some(b => b.chapters.includes(c.id)) };
+}
+const MAGIC_ORDER = c => c.contact ? ['contatti', 'note', 'creative', 'smart'] : c.day ? ['diario', 'note', 'smart', 'creative', 'studio'] : c.inBook ? ['studio', 'note', 'smart', 'creative'] : ['note', 'smart', 'studio', 'creative', 'diario'];
+let MP = { ctx: null, q: '' };
+function openMagic() {
+  restore(); MP.ctx = magicCtx(); if (!MP.ctx) return; MP.q = ''; $('#mpQ').value = '';
+  const p = $('#magicPanel'); p.hidden = false; p.classList.remove('closing'); Snd.play('magic'); renderMagicList();
+}
+function closeMagic() { const p = $('#magicPanel'); p.classList.add('closing'); setTimeout(() => { p.hidden = true; p.classList.remove('closing'); }, 220); Snd.play('close'); }
+function renderMagicList() {
+  const c = MP.ctx, ai = !!prefs().aiKey && !c.secret, q = MP.q.toLowerCase();
+  $('#mpCtx').innerHTML = `<b>${c.sel ? 'Sul testo selezionato' : c.contact ? 'Sul contatto' : 'Su tutta la nota'}</b><small>${esc(c.sel ? c.sel.slice(0, 80) + (c.sel.length > 80 ? '…' : '') : c.title || 'Senza titolo')}</small>${c.secret ? '<small class="warnl">Nota segreta: solo magie locali, niente AI.</small>' : !ai ? '<small>Senza AI: disponibili le magie locali. Le altre richiedono Gemini.</small>' : ''}`;
+  $('#mpBody').innerHTML = MAGIC_ORDER(c).map(cat => { const ms = MAGIC.filter(m => m.cat === cat && (!q || (m.n + ' ' + m.d).toLowerCase().includes(q)) && (cat !== 'contatti' || c.contact) && !(c.contact && ['cards', 'links', 'check', 'mmap', 'outline', 'contra', 'fix', 'rewrite', 'tone'].includes(m.id)));
+    if (!ms.length) return ''; return `<h3>${MCAT[cat]}</h3>` + ms.map(m => { const can = m.run || m.local || (ai && m.ai); return `<button class="mgk${can ? '' : ' off'}" data-mgk="${m.id}"><span class="mgic">${m.ic}</span><span><b>${m.n}</b><small>${can ? m.d : 'Richiede l’AI (Impostazioni › Assistente AI)'}</small></span>${m.ai && !m.local && !m.run ? '<i>AI</i>' : ''}</button>`; }).join(''); }).join('') || '<p class="hint">Nessuna magia trovata.</p>';
+}
+$('#mpQ').addEventListener('input', e => { MP.q = e.target.value; renderMagicList(); });
+$('#mpClose').addEventListener('click', closeMagic);
+$('#tbMagic').addEventListener('mousedown', e => e.preventDefault());
+$('#tbMagic').addEventListener('click', openMagic);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#magicPanel').hidden) closeMagic(); if ((e.metaKey || e.ctrlKey) && e.key === 'j' && !$('#editor').hidden) { e.preventDefault(); openMagic(); } });
+$('#mpBody').addEventListener('click', async e => {
+  const b = e.target.closest('[data-mgk]'); if (b) return runMagic(MAGIC.find(m => m.id === b.dataset.mgk));
+  const a = e.target.closest('[data-mres]'); if (a) return magicApply(a.dataset.mres);
+  const q = e.target.closest('[data-qa]'); if (q) { const card = q.closest('.qacard'); if (q.dataset.qa === 'show') card.classList.add('shown'); else { card.classList.add(q.dataset.qa === 'ok' ? 'ok' : 'ko'); Snd.play(q.dataset.qa === 'ok' ? 'done' : 'tap'); MP.score[q.dataset.qa]++; $('#mpScore').textContent = `${MP.score.ok} su ${MP.score.ok + MP.score.ko}`; } }
+  if (e.target.closest('[data-mback]')) renderMagicList();
+});
+async function runMagic(m) {
+  const c = MP.ctx = magicCtx() || MP.ctx; if (!c) return; const ai = !!prefs().aiKey && !c.secret;
+  if (m.run) { closeMagic(); m.run(c); return; }
+  if (!m.local && !(ai && m.ai)) { toast(c.secret ? 'Questa magia usa l’AI: non disponibile sulle note segrete' : 'Questa magia richiede l’AI: collegala in Impostazioni', c.secret ? null : { l: 'Apri', run: () => { closeMagic(); openSettings(); } }); return; }
+  let o = null;
+  if (m.opts) { o = await sheet(m.n, m.opts.map(x => ({ id: x, label: x }))); if (!o) return; }
+  if (m.ask) { o = await dialog({ title: m.ask.t, input: m.ask.type === 'date' ? (() => { const d = new Date(); d.setDate(d.getDate() + 14); return dkey(d); })() : '', type: m.ask.type, ph: m.ask.ph || '', ok: 'Continua' }); if (o == null && !m.ask.optional) return; }
+  if (!textOf(c).trim() && !['ideas', 'reflect', 'recur', 'chist', 'cnotes', 'card', 'meet'].includes(m.id)) { toast('La nota è vuota: scrivi qualcosa o seleziona un testo'); return; }
+  Snd.play('magic'); $('#mpBody').innerHTML = `<div class="mpwork"><div class="mpsp"></div><p>${esc(m.n)}…</p></div>`;
+  try {
+    let res;
+    if (ai && m.ai) { const [sys, user] = m.ai(c, o); const t = await aiGen(sys, user); res = m.quiz ? { qa: t.split(/\n(?=D:)/).map(x => ({ q: (x.match(/D:\s*(.+)/) || [])[1], a: (x.match(/R:\s*([\s\S]+)/) || [])[1] })).filter(x => x.q && x.a) } : { html: (m.post || (h => h))(mdx(t)), ai: 1 }; }
+    else res = m.local(c, o);
+    MP.res = { ...res, m, c }; showMagicResult();
+  } catch (err) { Snd.play('err'); $('#mpBody').innerHTML = `<div class="mempty">${esc(err.message || 'Qualcosa non ha funzionato.')}</div><button class="pill" data-mback>Torna alle magie</button>`; }
+}
+function showMagicResult() {
+  const r = MP.res; if (r.msg) { $('#mpBody').innerHTML = `<div class="mempty">${esc(r.msg)}</div><button class="pill" data-mback>Torna alle magie</button>`; return; }
+  if (r.run) { r.run(); closeMagic(); return; }
+  if (r.qa) { MP.score = { ok: 0, ko: 0 }; $('#mpBody').innerHTML = `<div class="mpres"><h3>${esc(r.m.n)} <span id="mpScore" class="score">0 su 0</span></h3>${r.qa.map((x, i) => `<div class="qacard" style="animation-delay:${i * 60}ms"><b>${i + 1}. ${esc(x.q)}</b><div class="qaa">${esc(x.a)}</div><div class="qab"><button class="pill" data-qa="show">Mostra la risposta</button><button class="pill" data-qa="ok">La sapevo</button><button class="pill" data-qa="ko">Da ripassare</button></div></div>`).join('') || '<p class="hint">Non ho trovato abbastanza materiale: aggiungi titoli o grassetti alla nota.</p>'}</div><button class="pill" data-mback>Altre magie</button>`; return; }
+  const canReplace = r.m.replace && !MP.ctx.contact;
+  $('#mpBody').innerHTML = `<div class="mpres"><h3>${esc(r.m.n)}${r.ai ? ' <i>AI</i>' : ''}</h3><div class="mpout cbody">${r.html}</div>${r.note ? `<p class="mnote">${esc(r.note)}</p>` : ''}
+    <div class="mpact">${r.nomut ? '' : `<button class="pill solid" data-mres="insert">Inserisci nella nota</button>`}${canReplace ? `<button class="pill" data-mres="replace">${MP.ctx.sel ? 'Sostituisci la selezione' : 'Sostituisci il testo'}</button>` : ''}<button class="pill" data-mres="new">Nuova nota</button><button class="pill" data-mres="copy">Copia</button>${r.reminders ? `<button class="pill" data-mres="rem">Crea ${r.reminders.length} promemoria</button>` : ''}${r.toDb ? '<button class="pill" data-mres="db">Crea progetto nel database</button>' : ''}${r.m.ai && prefs().aiKey && !MP.ctx.secret ? '<button class="pill" data-mres="again">Riprova</button>' : ''}</div></div><button class="pill" data-mback>Altre magie</button>`;
+}
+function magicApply(a) {
+  const r = MP.res, c = r.c, target = isC(cur()) ? cur() : note(c.id);
+  const undo = () => { if (!target) return; target.html = before; target.updated = Date.now(); $('#editor').dataset.id = ''; save(); render(); Snd.play('close'); toast('Magia annullata'); };
+  const before = target?.html;
+  if (a === 'insert' || a === 'replace') {
+    if (!isC(target) && !target.secret) pushVer(target, { t: Date.now(), title: target.title, html: before });
+    restore();
+    if (a === 'replace') { if (c.sel && range && !range.collapsed) { const s = getSelection(); s.removeAllRanges(); s.addRange(range); document.execCommand('insertHTML', false, r.html); } else { ed.innerHTML = r.html; } }
+    else { const box = document.createElement('div'); box.innerHTML = r.html; const tb = range && ed.contains(range.endContainer) ? topBlock(range.endContainer) : null; const frag = [...box.childNodes]; if (tb && tb.parentNode === ed) tb.after(...frag); else ed.append(...frag); frag.forEach(n => n.classList?.add('pop')); }
+    ed.dispatchEvent(new Event('input')); refreshLinks(ed); closeMagic(); Snd.play('done'); toast('Magia applicata', { l: 'Annulla', run: undo }); return;
+  }
+  if (a === 'new') { const now = Date.now(), n = { id: uid(), title: r.m.n + (c.title ? ' · ' + c.title : ''), html: r.html, folderId: null, files: [], parent: c.contact ? undefined : c.id, created: now, updated: now }; S.notes.unshift(n); save(); closeMagic(); openNote(n.id); Snd.play('create'); return; }
+  if (a === 'copy') { const d = document.createElement('div'); d.innerHTML = r.html; navigator.clipboard?.writeText(blocks(r.html).join('\n')).then(() => toast('Copiato'), () => toast('Copia non riuscita')); return; }
+  if (a === 'rem') { r.reminders.forEach(x => rems().push({ id: uid(), title: x.title, at: x.at, repeat: 'none', noteId: c.contact ? null : c.id, done: false })); save(); renderNav(); Snd.play('done'); toast(`${r.reminders.length} promemoria creati`, { l: 'Annulla', run: () => { S.reminders = rems().filter(x => !r.reminders.some(y => y.title === x.title && y.at === x.at)); save(); renderNav(); } }); return; }
+  if (a === 'db') { let d = (S.dbs || []).find(x => /progett/i.test(x.name)); if (!d) { const tp = DB_TPL.find(x => x.id === 'proj'); d = { id: uid(), name: 'Progetti', view: 'kanban', created: Date.now(), props: tp.props.map(([n, type, opts]) => ({ id: uid(), name: n, type, ...(opts ? { opts: opts.map(o => ({ ...o })) } : {}) })), rows: [] }; (S.dbs ||= []).push(d); }
+    const tp = titleProp(d), sp = statusProp(d); d.rows.push({ id: uid(), c: { [tp.id]: c.title || 'Nuovo progetto', ...(sp ? { [sp.id]: sp.opts?.[0]?.v } : {}) }, noteId: c.contact ? null : c.id, created: Date.now() }); save(); closeMagic(); Snd.play('done'); toast('Progetto aggiunto a “' + d.name + '”', { l: 'Apri', run: () => navTo('db', d.id) }); renderNav(); return; }
+  if (a === 'again') runMagic(r.m);
+}
+MORE.unshift(n => ({ id: 'magic', label: '✦ Magie…', sub: 'Riassumi, schema, flash card, piano di studio…' }));
+MORE_ACT.magic = () => openMagic();
+CMDS.push({ id: 'magic', l: 'Magie della nota', k: 'ai riassumi schema flashcard', run: () => { if ($('#editor').hidden) toast('Apri prima una nota'); else openMagic(); } });
+
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
     icon: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="15" rx="2"/><path d="M8 3h11a2 2 0 012 2v12"/></svg>' },
@@ -1946,6 +2150,7 @@ function cardData(it) {
 function fcBuild(b) {
   const keep = FC.deck[FC.i]?.n.id; let items = chapterViews(b);
   if (FC.todo) items = items.filter(x => !(b.known || {})[x.n.id]);
+  if (FC.srs) { const t = dkey(); items = items.filter(x => !(b.srs || {})[x.n.id] || b.srs[x.n.id].due <= t); }
   if (FC.rand) shuffle(items);
   FC.deck = items; FC.bookId = b.id; FC.flip = false;
   const k = items.findIndex(x => x.n.id === keep); FC.i = k >= 0 && !FC.rand ? k : 0;
@@ -1956,10 +2161,11 @@ MAGIC_RENDER.flash = (b, dir) => {
   const it = FC.deck[FC.i];
   let h = `<div class="mhead"><div><small>Flash card</small><h2>${esc(b.title)}</h2></div><div class="mtools">
     <button class="pill${FC.rand ? ' solid' : ''}" data-fc="rand" aria-pressed="${FC.rand}">Casuale</button>
-    <button class="pill${FC.todo ? ' solid' : ''}" data-fc="todo" aria-pressed="${FC.todo}">Da ripassare</button></div></div>
+    <button class="pill${FC.todo ? ' solid' : ''}" data-fc="todo" aria-pressed="${FC.todo}">Da ripassare</button><button class="pill${FC.srs ? ' solid' : ''}" data-fc="srs" aria-pressed="${!!FC.srs}" title="Ripetizione dilazionata: solo le carte da ripassare oggi">Ripasso di oggi</button></div></div>
     <div class="fcprog"><span style="width:${all.length ? nk / all.length * 100 : 0}%"></span></div>
     <p class="mnote">${nk} di ${all.length} carte sapute</p>`;
-  if (!it) h += `<div class="mempty">${all.length ? 'Hai segnato tutte le carte come sapute. Togli “Da ripassare” per rivederle tutte.' : 'Il libro non ha ancora capitoli: aggiungine uno per creare la prima carta.'}</div>`;
+  if (!it && FC.srs) h += '<div class="mempty">Nessuna carta da ripassare oggi. Torna domani: le carte che sai si ripresentano dopo 1, 2, 4, 8 e 16 giorni.</div>';
+  else if (!it) h += `<div class="mempty">${all.length ? 'Hai segnato tutte le carte come sapute. Togli “Da ripassare” per rivederle tutte.' : 'Il libro non ha ancora capitoli: aggiungine uno per creare la prima carta.'}</div>`;
   else {
     const c = cardData(it);
     h += `<div class="fcstage"><div class="fcard${FC.flip ? ' flip' : ''}${dir ? ' in-' + dir : ''}" id="fcCard" role="button" tabindex="0" aria-label="Carta: ${esc(c.front)}. Tocca per girarla">
@@ -1979,9 +2185,12 @@ $('#book').addEventListener('click', e => {
   if (!a) { if (e.target.closest('#fcCard') && !fcSwiped) fcFlip(); return; }
   const k = a.dataset.fc, it = FC.deck[FC.i];
   if (k === 'prev') fcGo(-1); else if (k === 'next') fcGo(1);
+  else if (k === 'srs') { FC.srs = !FC.srs; fcBuild(b); Snd.play('tap'); MAGIC_RENDER.flash(b); }
   else if (k === 'rand' || k === 'todo') { FC[k] = !FC[k]; fcBuild(b); Snd.play('tap'); MAGIC_RENDER.flash(b); }
   else if (k === 'know' || k === 'unknow') {
-    b.known ||= {}; if (k === 'know') b.known[it.n.id] = 1; else delete b.known[it.n.id]; save();
+    b.known ||= {}; if (k === 'know') b.known[it.n.id] = 1; else delete b.known[it.n.id];
+    { b.srs ||= {}; const cur0 = b.srs[it.n.id] || { box: 0 }, box = k === 'know' ? Math.min(5, cur0.box + 1) : 0, dd = new Date(); dd.setDate(dd.getDate() + [1, 1, 2, 4, 8, 16][box]); b.srs[it.n.id] = { box, due: dkey(dd) }; }
+    save();
     Snd.play(k === 'know' ? 'done' : 'tap');
     if (k === 'know') { if (FC.todo) { fcBuild(b); MAGIC_RENDER.flash(b, 'r'); } else fcGo(1); } else MAGIC_RENDER.flash(b);
   }

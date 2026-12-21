@@ -130,6 +130,8 @@
       <span id="swatches" class="swatches"></span>
       <label class="custom" id="tbColorWrap" title="Colore attuale · scegli un altro colore"><input type="color" id="tbColor" value="#8B5A36" aria-label="Scegli colore"></label>
       <span class="sep"></span>
+      <button id="tbMagic" class="tbmagic" title="Magie" aria-label="Magie"><svg viewBox="0 0 24 24"><path d="M5 19L15 9M14 4v3M19 9h3M18.5 5.5l-2 2M10 3l.7 1.8L12.5 5.5l-1.8.7L10 8l-.7-1.8L7.5 5.5l1.8-.7z"/></svg></button>
+      <span class="sep"></span>
       <button data-cmd="insertUnorderedList" title="Elenco puntato"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg></button>
       <label class="attach" title="Carica file o immagini">
         <svg viewBox="0 0 24 24"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7-7L13 4.5a3.3 3.3 0 014.7 4.7l-7.8 7.8a1.7 1.7 0 01-2.4-2.4l7.1-7.1"/></svg>
@@ -266,6 +268,14 @@
 
 <!-- scheda riga database -->
 <div id="rowdlg" class="dlg" hidden><div class="sbox" role="dialog" aria-modal="true" aria-labelledby="rowT"><header><button class="done left" id="rowDel">Elimina</button><h2 id="rowT">Riga</h2><button id="rowDone" class="done">Fine</button></header><div id="rowBody"></div></div></div>
+
+<!-- pannello magie -->
+<aside id="magicPanel" class="mpanel" hidden aria-label="Magie">
+  <header><h2>✦ Magie</h2><button class="done" id="mpClose">Chiudi</button></header>
+  <div class="mpctx" id="mpCtx"></div>
+  <label class="search mpsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="mpQ" type="search" placeholder="Cerca una magia" autocomplete="off"></label>
+  <div id="mpBody"></div>
+</aside>
 
 <!-- palette comandi -->
 <div id="cmdk" class="dlg cmdk" hidden><div class="ckbox" role="dialog" aria-modal="true" aria-label="Cerca e comandi"><div class="ckin"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="ckQ" placeholder="Cerca note, persone, comandi…" autocomplete="off" aria-label="Cerca"><kbd>esc</kbd></div><div id="ckList" role="listbox"></div></div></div>
