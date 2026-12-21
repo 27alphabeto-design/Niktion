@@ -200,7 +200,7 @@ function renderNav() {
   const on = (t, id) => ui.sel.type === t && (id == null || ui.sel.id === id) ? ' on' : '';
   const item = (t, id, icon, name, ct) => `<div class="ni${on(t, id)}" role="button" tabindex="0" data-t="${t}" data-id="${id || ''}">${icon}<span class="nm">${esc(name)}</span><span class="ct">${ct}</span>${id ? `<button class="ed" data-edit="${t}" data-id="${id}" aria-label="Modifica ${esc(name)}">${SV.more}</button>` : ''}</div>`;
   $('#nav').innerHTML =
-    `<div class="nh">Diario</div><div class="grp">${item('today', null, ICX.sun, 'Oggi', '')}${item('journal', null, ICX.cal, 'Diario', S.notes.filter(n => n.day).length)}${NAVX.diary(item)}</div>` +
+    `<div class="grp">${item('home', null, ICX.home, 'Home', '')}</div><div class="nh">Diario</div><div class="grp">${item('today', null, ICX.sun, 'Oggi', '')}${item('journal', null, ICX.cal, 'Diario', S.notes.filter(n => n.day).length)}${NAVX.diary(item)}</div>` +
     `<div class="grp gap">${item('all', null, IC.all, 'Tutte le note', S.notes.length)}</div>` +
     `<div class="nh">Rubrica</div><div class="grp">${item('contacts', null, IC.person, 'Contatti', S.contacts.length)}</div>` +
     `<div class="nh">Cartelle<button id="addFolder" aria-label="Nuova cartella" title="Nuova cartella">${SV.plus}</button></div>` +
@@ -1752,6 +1752,144 @@ $('#cmdk').addEventListener('click', e => { if (e.target.id === 'cmdk') closeCmd
 $('#openCmd').addEventListener('click', openCmd);
 document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#cmdk').hidden ? openCmd() : closeCmd(); } });
 
+/* =====================================================================
+   HOME — centro di controllo con widget personalizzabili
+   prefs.home = { active, configs: { nome: { layout: 'grid'|'col', items: [{ id, size: 's'|'l', hidden, c }] } } }
+   ===================================================================== */
+ICX.home = '<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>';
+const WCOL = ['#4E2E1E', '#C9A35A', '#8B5A36', '#5B8DB8', '#2F8F4E', '#A63A2B'];
+const PHRASES = ['Una pagina al giorno diventa un libro in un anno.', 'Scrivi prima di dimenticare: rileggerai con gratitudine.', 'Le idee piccole crescono quando le annoti.', 'Scegli una cosa sola per oggi e falla bene.', 'Ciò che scrivi resta, ciò che pensi soltanto vola via.', 'Ogni progetto grande comincia con un appunto disordinato.', 'Guarda di nuovo le cose di sempre: lì si nascondono le foto migliori.', 'Riposare fa parte del lavoro.'];
+const PROMPTS = ['Cosa ti ha sorpreso oggi?', 'Descrivi un luogo in cui ti senti bene, con tre dettagli.', 'Che cosa vuoi imparare questo mese, e perché?', 'Scrivi due righe alla te di un anno fa.', 'Cosa ti ha fatto sorridere questa settimana?', 'Quale progetto ti entusiasma di più adesso?', 'Racconta una foto che hai scattato di recente.', 'Di cosa sei grata in questo momento?', 'Qual è la prossima piccola azione per il tuo obiettivo più grande?', 'Che cosa ti ha insegnato una persona incontrata di recente?'];
+const dayOfYear = (d = new Date()) => Math.floor((d - new Date(d.getFullYear(), 0, 0)) / DAY);
+const seeded = (n, salt = 0) => (dayOfYear() * 31 + salt * 17 + new Date().getFullYear()) % Math.max(1, n);
+const WDEF = [['quick', 'l'], ['capture', 'l'], ['today', 's'], ['agenda', 's'], ['todo', 's'], ['recent', 's'], ['pinned', 's'], ['reading', 's'], ['projects', 's'], ['idea', 's'], ['rediscover', 's'], ['prompt', 's'], ['money', 's'], ['weather', 's']];
+function homeCfg() {
+  const p = prefs(); p.home ||= { active: 'Personale', configs: {} };
+  let c = p.home.configs[p.home.active]; if (!c) c = p.home.configs[p.home.active] = { layout: 'grid', items: WDEF.map(([id, size]) => ({ id, size, hidden: id === 'weather' || id === 'money' })) };
+  WDEF.forEach(([id, size]) => { if (!c.items.some(x => x.id === id)) c.items.push({ id, size, hidden: true }); });
+  return c;
+}
+const W = {};
+const wb = (t, ic) => ({ t, ic });
+W.quick = { ...wb('Accesso rapido', SV.plus), body: () => `<div class="qgrid">${[['note', 'Nota', SV.doc], ['today', 'Oggi', ICX.sun], ['book', 'Libro', IC.book], ['contact', 'Contatto', IC.person], ['project', 'Progetto', ICX.db], ['memo', 'Memo vocale', '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>'], ['photo', 'Foto del giorno', '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg>'], ['rem', 'Promemoria', ICX.bell], ['search', 'Cerca', '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>']].map(([k, l, i]) => `<button class="qa2" data-hq="${k}">${i}<span>${l}</span></button>`).join('')}</div>` };
+W.capture = { ...wb('Cattura un’idea', ICX.spark), body: () => `<form class="capf" data-hcap><textarea rows="2" placeholder="Scrivi un’idea al volo… Invio per salvarla" aria-label="Nuova idea"></textarea><button class="pill solid">Salva</button></form><p class="wnote">Finisce nella nota “Idee rapide”, con data e ora.</p>` };
+W.today = { ...wb('Oggi', ICX.sun), body: () => { const k = dkey(), d = dayInfo(k), hb = d.habits || {};
+  return `<div class="moods hm">${MOODS.map((m, i) => `<button class="mood${d.mood === i + 1 ? ' on' : ''}" data-hmood="${i + 1}" aria-label="Umore: ${m.l}">${face(i)}</button>`).join('')}</div><div class="habs">${(S.habits || []).map(h => `<button class="hab${hb[h.id] ? ' on' : ''}" data-hhab="${h.id}">${hb[h.id] ? '✓ ' : ''}${esc(h.name)}</button>`).join('')}</div><button class="wlink" data-hq="today">${S.notes.some(n => n.day === k) ? 'Continua la pagina di oggi ›' : 'Scrivi la pagina di oggi ›'}</button>`; } };
+W.agenda = { ...wb('Prossimi impegni', ICX.bell), body: () => { const now = new Date(), r = rems().filter(x => !x.done).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 4), bd = birthdays().filter(b => b.days <= 14).slice(0, 3);
+  return (r.map(x => `<button class="wrow" data-hgo="reminders"><b class="${atDate(x.at) < now ? 'late' : ''}">${esc(x.title)}</b><small>${whenLabel(x.at)}</small></button>`).join('') + bd.map(b => `<button class="wrow" data-hcontact="${b.c.id}"><b>Compleanno di ${esc(cName(b.c))}</b><small>${b.days === 0 ? 'oggi' : b.days === 1 ? 'domani' : 'tra ' + b.days + ' giorni'}</small></button>`).join('')) || '<p class="wnote">Niente in programma. Buon lavoro!</p>'; } };
+W.todo = { ...wb('Da completare', '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>'), body: () => { const it = [];
+  S.notes.filter(n => !n.secret && !n.archived && (n.html || '').includes('todo')).forEach(n => { const d = document.createElement('div'); d.innerHTML = n.html; [...d.querySelectorAll('ul.todo > li')].forEach((li, i) => { if (!li.classList.contains('done') && li.textContent.trim()) it.push({ n, i, t: li.textContent.trim() }); }); });
+  return it.slice(0, 7).map(x => `<div class="wtodo"><button class="rck" data-htodo="${x.n.id}|${x.i}" aria-label="Completa: ${esc(x.t)}"></button><button class="wrow" data-hnote="${x.n.id}"><b>${esc(x.t)}</b><small>${esc(x.n.title || 'Senza titolo')}</small></button></div>`).join('') || '<p class="wnote">Nessuna checklist aperta. Scrivi “/check” in una nota per crearne una.</p>'; } };
+const noteRows = ns => ns.map(n => `<button class="wrow" data-hnote="${n.id}"><b>${n.pinned ? '<span class="lki pin">' + ICX.pin + '</span>' : ''}${esc(titleOf(n))}</b><small>${fmtDate(n.updated)}${n.day ? ' · diario' : ''}</small></button>`).join('');
+W.recent = { ...wb('Attività recenti', SV.doc), body: () => noteRows(S.notes.filter(n => !n.archived).sort((a, b) => b.updated - a.updated).slice(0, 5)) || '<p class="wnote">Ancora nessuna nota.</p>' };
+W.pinned = { ...wb('Note fissate', ICX.pin), body: () => noteRows(S.notes.filter(n => n.pinned && !n.archived).slice(0, 6)) || '<p class="wnote">Fissa una nota dal menu ⋯ per ritrovarla qui.</p>' };
+W.reading = { ...wb('Libri in lettura', IC.book), body: () => S.books.slice(0, 4).map(b => { const tot = b.chapters.length, r = Object.keys(b.read || {}).filter(id => b.chapters.includes(id)).length, pc = tot ? Math.round(r / tot * 100) : 0;
+  return `<button class="wrow" data-hbook="${b.id}"><b>${esc(b.title)}</b><small>${tot} capitoli${(b.magic || []).includes('progress') ? ' · ' + pc + '% letto' : ''}</small><span class="wbar"><span style="width:${pc}%"></span></span></button>`; }).join('') || '<p class="wnote">Crea un libro per raccogliere le note in capitoli.</p>' };
+W.projects = { ...wb('Progetti attivi', ICX.db), body: () => { const out = [];
+  (S.dbs || []).forEach(d => { const sp = statusProp(d); if (!sp) return; d.rows.forEach(r => { const v = r.c[sp.id] || ''; if (/corso|confermat|lettura|propost|da fare/i.test(v)) out.push({ d, r, v, o: (sp.opts || []).find(o => o.v === v) }); }); });
+  return out.slice(0, 6).map(x => `<button class="wrow" data-hrow="${x.d.id}|${x.r.id}"><b>${esc(rowTitle(x.d, x.r))}</b><small><span class="stp" style="--c:${x.o?.c || '#8E8E93'}">${esc(x.v)}</span> ${esc(x.d.name)}</small></button>`).join('') || '<p class="wnote">Nessun progetto in corso. Crea un database Progetti dal menu Accesso rapido.</p>'; } };
+const sentences = () => { const out = []; S.notes.filter(n => !n.secret && !n.archived).forEach(n => blocks(n.html).forEach(b => (b.match(/[^.!?…]{30,200}[.!?…]/g) || []).forEach(t => out.push({ n, t: t.trim() })))); return out; };
+let ideaSalt = 0;
+W.idea = { ...wb('Idea casuale', ICX.spark), body: () => { const ss = sentences(); if (!ss.length) return '<p class="wnote">Scrivi qualche nota: qui ritroverai frasi e collegamenti dai tuoi pensieri.</p>';
+  const a = ss[seeded(ss.length, ideaSalt)], words = (a.t.toLowerCase().match(/[\p{L}]{5,}/gu) || []).filter(w => !STOP.has(w));
+  const b = ss.find(x => x.n.id !== a.n.id && words.some(w => x.t.toLowerCase().includes(w)));
+  const w = b && words.find(w => b.t.toLowerCase().includes(w));
+  return `<blockquote class="wq">${esc(a.t)}</blockquote><button class="wlink" data-hnote="${a.n.id}">da “${esc(titleOf(a.n))}” ›</button>${b ? `<p class="wnote">Si collega a <button class="wlink inl" data-hnote="${b.n.id}">“${esc(titleOf(b.n))}”</button>: entrambe parlano di <b>${esc(w)}</b>.</p>` : ''}<button class="pill" data-hidea>Un’altra</button>`; } };
+W.rediscover = { ...wb('Da riscoprire', '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>'), body: () => { const old = S.notes.filter(n => !n.secret && !n.archived && !n.day && Date.now() - n.updated > 30 * DAY && strip(n.html)); if (!old.length) return '<p class="wnote">Tra un mese qui riaffioreranno le note che non apri da tempo.</p>';
+  const n = old[seeded(old.length, 3)]; return `<button class="wrow" data-hnote="${n.id}"><b>${esc(titleOf(n))}</b><small>non la apri da ${Math.round((Date.now() - n.updated) / DAY)} giorni</small></button><p class="wq sm">${esc(strip(n.html).slice(0, 140))}…</p>`; } };
+W.prompt = { ...wb('Spunto di scrittura', '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg>'), body: () => { const q = PROMPTS[seeded(PROMPTS.length, 5)]; return `<p class="wq">${q}</p><button class="pill solid" data-hprompt="${esc(q)}">Scrivi nel diario</button>`; } };
+W.money = { ...wb('Spese del mese', '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></svg>'), body: () => {
+  const d = (S.dbs || []).find(x => /spes/i.test(x.name) && x.props.some(p => p.type === 'number') && x.props.some(p => p.type === 'date')); if (!d) return '<p class="wnote">Crea un database “Spese” per vedere qui il totale del mese.</p><button class="pill" data-hq="spese">Crea database Spese</button>';
+  const np = d.props.find(p => p.type === 'number'), dp = d.props.find(p => p.type === 'date'), sp = statusProp(d), m = dkey().slice(0, 7), rows = d.rows.filter(r => (r.c[dp.id] || '').startsWith(m)), tot = rows.reduce((a, r) => a + (+r.c[np.id] || 0), 0);
+  const by = {}; if (sp) rows.forEach(r => by[r.c[sp.id] || 'Altro'] = (by[r.c[sp.id] || 'Altro'] || 0) + (+r.c[np.id] || 0)); const mx = Math.max(1, ...Object.values(by));
+  return `<b class="wbig">${fmtVal(np, tot) || '0 €'}</b><small class="wnote">${rows.length} voci in ${cap(new Date().toLocaleDateString('it-IT', { month: 'long' }))}</small>${Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `<div class="mrow"><span>${esc(k)}</span><span class="wbar"><span style="width:${v / mx * 100}%"></span></span><small>${fmtVal(np, v)}</small></div>`).join('')}<button class="wlink" data-hgo="db|${d.id}">Apri ${esc(d.name)} ›</button>`; } };
+const WMO = c => c === 0 ? ['Sereno', 'sun'] : c <= 2 ? ['Poco nuvoloso', 'part'] : c === 3 ? ['Coperto', 'cloud'] : c <= 48 ? ['Nebbia', 'cloud'] : c <= 67 || (c >= 80 && c <= 82) ? ['Pioggia', 'rain'] : c <= 77 || c === 85 || c === 86 ? ['Neve', 'snow'] : ['Temporale', 'storm'];
+const WIC = { sun: ICX.sun, part: '<svg viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><path d="M8 3v1M2 9h1M3.8 4.8l.7.7M7 19h10a4 4 0 000-8 5 5 0 00-9.6 1.5A3.3 3.3 0 007 19z"/></svg>', cloud: '<svg viewBox="0 0 24 24"><path d="M6 19h11a4.5 4.5 0 000-9 6 6 0 00-11.5 2A3.5 3.5 0 006 19z"/></svg>', rain: '<svg viewBox="0 0 24 24"><path d="M6 15h11a4.5 4.5 0 000-9 6 6 0 00-11.5 2A3.5 3.5 0 006 15zM8 18l-1 3M12 18l-1 3M16 18l-1 3"/></svg>', snow: '<svg viewBox="0 0 24 24"><path d="M12 3v18M4 7.5l16 9M4 16.5l16-9"/></svg>', storm: '<svg viewBox="0 0 24 24"><path d="M6 14h11a4.5 4.5 0 000-9 6 6 0 00-11.5 2A3.5 3.5 0 006 14zM12 14l-2 4h4l-2 4"/></svg>' };
+W.weather = { ...wb('Meteo', WIC.part), body: () => { const w = prefs().weather;
+  if (!w?.on) return '<p class="wnote">Facoltativo: usa la tua posizione e il servizio gratuito Open-Meteo. Nessun dato personale viene salvato altrove.</p><button class="pill solid" data-hweather>Attiva il meteo</button>';
+  if (Date.now() - (w.t || 0) > 3600e3) refreshWeather();
+  if (w.temp == null) return '<p class="wnote">Carico il meteo…</p>';
+  const [l, i] = WMO(w.code); return `<div class="wth"><span class="wthi">${WIC[i]}</span><b class="wbig">${Math.round(w.temp)}°</b><span>${l}${w.max != null ? `<small>max ${Math.round(w.max)}° · min ${Math.round(w.min)}°</small>` : ''}</span></div><small class="wnote">Aggiornato alle ${new Date(w.t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}${navigator.onLine ? '' : ' · offline'}</small>`; } };
+let wBusy = false;
+async function refreshWeather(ask) {
+  const w = prefs().weather ||= {}; if (wBusy || !navigator.onLine) return; wBusy = true;
+  try {
+    if (ask || w.lat == null) { const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 10000, maximumAge: 3600e3 })); w.lat = +pos.coords.latitude.toFixed(2); w.lon = +pos.coords.longitude.toFixed(2); }
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${w.lat}&longitude=${w.lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto`);
+    const j = await r.json(); Object.assign(w, { on: true, t: Date.now(), temp: j.current.temperature_2m, code: j.current.weather_code, max: j.daily?.temperature_2m_max?.[0], min: j.daily?.temperature_2m_min?.[0] }); save();
+  } catch (e) { if (ask) toast(e.code === 1 ? 'Posizione non consentita' : 'Meteo non disponibile ora'); }
+  wBusy = false; if (ui.sel.type === 'home') renderMain();
+}
+ui.homeEdit = false;
+PANES.home = {
+  title: () => 'Home', direct: true, hideNew: true, list: () => '',
+  main(el) {
+    const cfg = homeCfg(), now = new Date(), h = now.getHours(), p = prefs();
+    const greet = h < 5 ? 'Buonanotte' : h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera';
+    const qs = sentences().filter(x => /blockquote|callout/.test(x.n.html)), quote = (() => { const q = []; S.notes.filter(n => !n.secret).forEach(n => { const d = document.createElement('div'); d.innerHTML = n.html; d.querySelectorAll('blockquote,aside.callout').forEach(b => { const t = b.textContent.trim(); if (t.length > 15 && t.length < 220) q.push(t); }); }); return q.length ? q[seeded(q.length, 7)] : PHRASES[seeded(PHRASES.length, 1)]; })();
+    const streak = (() => { let n = 0; const d = new Date(); if (!S.notes.some(x => x.day === dkey(d))) d.setDate(d.getDate() - 1); while (S.notes.some(x => x.day === dkey(d))) { n++; d.setDate(d.getDate() - 1); } return n; })();
+    const yl = new Date(now.getFullYear(), 11, 31).getDate() === 31 ? dayOfYear(new Date(now.getFullYear(), 11, 31)) : 365;
+    $('#paneTools').innerHTML = `<button class="pill${ui.homeEdit ? ' solid' : ''}" data-hedit>${ui.homeEdit ? 'Fine' : 'Personalizza'}</button>`;
+    const items = cfg.items.filter(x => !x.hidden);
+    el.innerHTML = `<div class="hero"><small>${cap(now.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</small><h1>${greet}${p.name ? ', ' + esc(p.name) : ''}</h1>
+        <p class="hq">${esc(quote)}</p><div class="hmeta"><span>Giorno ${dayOfYear()} di ${yl}</span><span class="wbar"><span style="width:${dayOfYear() / yl * 100}%"></span></span>${streak ? `<span>${streak} ${streak === 1 ? 'giorno' : 'giorni'} di diario di fila</span>` : ''}</div></div>
+      ${ui.homeEdit ? `<div class="hedit"><div class="seg2" role="radiogroup">${[['grid', 'Griglia'], ['col', 'Colonna']].map(([v, l]) => `<button data-hlayout="${v}" role="radio" aria-checked="${cfg.layout === v}">${l}</button>`).join('')}</div><button class="pill" data-hcfg>Configurazione: ${esc(p.home.active)}</button><button class="pill" data-hname>${p.name ? 'Cambia nome' : 'Come ti chiami?'}</button></div>` : ''}
+      <div class="wgrid ${cfg.layout}${ui.homeEdit ? ' editing' : ''}">${items.map((x, i) => { const w = W[x.id]; if (!w) return ''; return `<section class="wg s-${x.size}" data-w="${x.id}" style="--wc:${WCOL[x.c || 0]};animation-delay:${Math.min(i, 10) * 35}ms" ${ui.homeEdit ? 'draggable="true"' : ''}>
+        <header><span class="wgi">${w.ic}</span><h3>${w.t}</h3>${ui.homeEdit ? `<span class="wgc"><button data-hw="up" aria-label="Sposta su">${SV.up}</button><button data-hw="down" aria-label="Sposta giù">${SV.down}</button><button data-hw="size" aria-label="Cambia dimensione">${x.size === 'l' ? '◱' : '◰'}</button><button data-hw="color" aria-label="Cambia colore"><i style="background:var(--wc)"></i></button><button data-hw="hide" aria-label="Nascondi">${SV.x}</button></span>` : ''}</header>
+        <div class="wgb">${w.body()}</div></section>`; }).join('')}</div>
+      ${ui.homeEdit ? `<h3 class="mlab">Widget nascosti</h3><div class="hhid">${cfg.items.filter(x => x.hidden).map(x => `<button class="pill" data-hshow="${x.id}">+ ${W[x.id].t}</button>`).join('') || '<p class="mnote">Tutti i widget sono visibili.</p>'}</div>` : ''}`;
+  },
+};
+function cfgMove(id, d) { const it = homeCfg().items, i = it.findIndex(x => x.id === id); let j = i; do { j += d; } while (j >= 0 && j < it.length && it[j].hidden); if (j < 0 || j >= it.length) return; [it[i], it[j]] = [it[j], it[i]]; save(); Snd.play('move'); renderMain(); }
+async function quickCapture(t) {
+  t = t.trim(); if (!t) return; let n = S.notes.find(x => x.inbox && !x.archived);
+  if (!n) { const now = Date.now(); n = { id: uid(), title: 'Idee rapide', html: '', folderId: null, files: [], tags: ['idee'], inbox: true, created: now, updated: now }; S.notes.unshift(n); }
+  n.html = `<p><b>${new Date().toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> — ${esc(t)}</p>` + n.html; n.updated = Date.now(); save(); Snd.play('save'); toast('Idea salvata'); renderNav();
+}
+$('#paneBody').addEventListener('submit', e => { const f = e.target.closest('[data-hcap]'); if (!f) return; e.preventDefault(); const ta = f.querySelector('textarea'); quickCapture(ta.value); ta.value = ''; });
+$('#paneBody').addEventListener('keydown', e => { if (e.target.closest('[data-hcap]') && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.target.closest('form').requestSubmit(); } });
+$('#pane').addEventListener('click', async e => {
+  if (ui.sel.type !== 'home') return; const t = e.target, cfg = homeCfg(), q = s => t.closest(s);
+  let b;
+  if ((b = q('[data-hq]'))) ({ note: () => CMDS[0].run(), today: () => openDay(dkey()), book: () => newBook(), contact: () => CMDS[4].run(), memo: () => CMDS[7].run(), rem: () => newReminder(), search: () => openCmd(),
+    photo: () => { openDay(dkey()); setTimeout(() => $('#photoIn').click(), 250); },
+    project: () => { const d = (S.dbs || []).find(x => /progett/i.test(x.name)); if (d) { navTo('db', d.id); setTimeout(() => newRow(d), 150); } else addDb(); },
+    spese: () => addDb() })[b.dataset.hq]?.();
+  else if ((b = q('[data-hnote]'))) { const n = note(b.dataset.hnote); if (n) { ui.sel = { type: n.day ? 'journal' : 'all' }; openNote(n.id); } }
+  else if ((b = q('[data-hbook]'))) { ui.bookTab = 'read'; navTo('book', b.dataset.hbook); go('main'); }
+  else if ((b = q('[data-hrow]'))) { const [di, ri] = b.dataset.hrow.split('|'), d = dbOf(di); navTo('db', di); setTimeout(() => openRow(d, d.rows.find(r => r.id === ri)), 150); }
+  else if ((b = q('[data-hgo]'))) { const [ty, id] = b.dataset.hgo.split('|'); navTo(ty, id || null); }
+  else if ((b = q('[data-hcontact]'))) openContact(b.dataset.hcontact);
+  else if ((b = q('[data-hmood]'))) { const d = dayInfo(dkey(), true), v = +b.dataset.hmood; d.mood = d.mood === v ? undefined : v; save(); Snd.play('link'); renderMain(); }
+  else if ((b = q('[data-hhab]'))) { const d = dayInfo(dkey(), true); d.habits ||= {}; d.habits[b.dataset.hhab] = !d.habits[b.dataset.hhab]; if (!d.habits[b.dataset.hhab]) delete d.habits[b.dataset.hhab]; save(); Snd.play(d.habits[b.dataset.hhab] ? 'done' : 'tap'); renderMain(); }
+  else if ((b = q('[data-htodo]'))) { const [id, i] = b.dataset.htodo.split('|'), n = note(id), d = document.createElement('div'); d.innerHTML = n.html; const li = d.querySelectorAll('ul.todo > li')[+i]; if (li) { li.classList.add('done'); pushVer(n, { t: Date.now(), title: n.title, html: n.html }); n.html = d.innerHTML; n.updated = Date.now(); save(); Snd.play('done'); b.classList.add('pop'); setTimeout(renderMain, 350); } }
+  else if (q('[data-hidea]')) { ideaSalt++; Snd.play('magic'); renderMain(); }
+  else if ((b = q('[data-hprompt]'))) { const n = dayNote(dkey(), true); n.html += `<h2>${esc(b.dataset.hprompt)}</h2><p><br></p>`; n.updated = Date.now(); save(); openDay(dkey()); }
+  else if (q('[data-hweather]')) { (prefs().weather ||= {}).on = true; save(); refreshWeather(true); renderMain(); }
+  else if (q('[data-hedit]')) { ui.homeEdit = !ui.homeEdit; Snd.play(ui.homeEdit ? 'open' : 'close'); renderMain(); }
+  else if ((b = q('[data-hlayout]'))) { cfg.layout = b.dataset.hlayout; save(); Snd.play('tap'); renderMain(); }
+  else if (q('[data-hname]')) { const n = await dialog({ title: 'Come ti chiami?', text: 'Serve solo per il saluto nella Home.', input: prefs().name || '', ph: 'Il tuo nome', ok: 'Salva' }); if (n != null) { prefs().name = n.trim(); save(); renderMain(); } }
+  else if (q('[data-hcfg]')) {
+    const p = prefs(), names = Object.keys(p.home.configs);
+    const r = await sheet('Configurazioni della Home', [...names.map(n => ({ id: 'go:' + n, label: n, sub: n === p.home.active ? 'In uso' : '' })), { sep: 1 }, { id: 'new', label: '+ Nuova configurazione' }, ...(names.length > 1 ? [{ id: 'del', label: 'Elimina “' + p.home.active + '”', danger: 1 }] : [])]);
+    if (!r) return;
+    if (r.startsWith('go:')) p.home.active = r.slice(3);
+    else if (r === 'new') { const n = await dialog({ title: 'Nuova configurazione', text: 'Parte da una copia di quella attuale. Es. Studio, Lavoro, Weekend.', input: '', ph: 'Nome', ok: 'Crea' }); if (!n) return; p.home.configs[n.trim()] = JSON.parse(JSON.stringify(cfg)); p.home.active = n.trim(); }
+    else if (r === 'del') { delete p.home.configs[p.home.active]; p.home.active = Object.keys(p.home.configs)[0]; }
+    save(); Snd.play('mode'); renderMain();
+  }
+  else if ((b = q('[data-hshow]'))) { cfg.items.find(x => x.id === b.dataset.hshow).hidden = false; save(); Snd.play('create'); renderMain(); }
+  else if ((b = q('[data-hw]'))) { const id = b.closest('[data-w]').dataset.w, it = cfg.items.find(x => x.id === id), a = b.dataset.hw;
+    if (a === 'up' || a === 'down') return cfgMove(id, a === 'up' ? -1 : 1);
+    if (a === 'size') it.size = it.size === 'l' ? 's' : 'l'; if (a === 'color') it.c = ((it.c || 0) + 1) % WCOL.length; if (a === 'hide') it.hidden = true;
+    save(); Snd.play(a === 'hide' ? 'close' : 'tap'); renderMain(); }
+});
+let hDrag = null;
+$('#paneBody').addEventListener('dragstart', e => { const w = e.target.closest?.('.wgrid.editing .wg'); if (!w) return; hDrag = w.dataset.w; w.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', ''); } catch (_) {} });
+$('#paneBody').addEventListener('dragover', e => { const w = e.target.closest?.('.wg'); if (!w || !hDrag) return; e.preventDefault(); document.querySelectorAll('.wg.over').forEach(x => x.classList.remove('over')); w.classList.add('over'); });
+$('#paneBody').addEventListener('drop', e => { const w = e.target.closest?.('.wg'); if (!w || !hDrag) return; e.preventDefault(); const it = homeCfg().items, a = it.findIndex(x => x.id === hDrag), b = it.findIndex(x => x.id === w.dataset.w); const [m] = it.splice(a, 1); it.splice(b, 0, m); hDrag = null; save(); Snd.play('move'); renderMain(); });
+$('#paneBody').addEventListener('dragend', () => { hDrag = null; document.querySelectorAll('.wg.drag,.wg.over').forEach(x => x.classList.remove('drag', 'over')); });
+
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
     icon: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="15" rx="2"/><path d="M8 3h11a2 2 0 012 2v12"/></svg>' },
@@ -2158,7 +2296,7 @@ $('#aiSave').addEventListener('click', async () => {
 $('#aiModel').addEventListener('change', e => { prefs().aiModel = e.target.value; save(); Snd.play('tap'); });
 $('#aiDel').addEventListener('click', () => { const p = prefs(); delete p.aiKey; delete p.aiModel; delete p.aiModels; save(); fillAiPrefs(); Snd.play('del'); toast('Chiave rimossa'); if (ui.bookTab === 'ai') renderBook(); });
 
-function render() { renderNav(); renderList(); renderMain(); }
+function render() { document.body.dataset.sel = ui.sel.type; renderNav(); renderList(); renderMain(); }
 
 /* ---------- avvio ---------- */
 (async () => {
@@ -2170,9 +2308,10 @@ function render() { renderNav(); renderList(); renderMain(); }
   S.days ||= {}; S.habits ||= [{ id: uid(), name: 'Movimento' }, { id: uid(), name: 'Lettura' }, { id: uid(), name: 'Dormito bene' }];
   applyPrefs();
   try { navigator.storage?.persist?.(); } catch (e) {}
-  const first = visibleNotes()[0];
-  if (first && window.innerWidth > 760) ui.noteId = first.id;
-  render(); checkReminders();
+  ui.sel = { type: 'home', id: null }; if (window.innerWidth <= 760) document.body.dataset.view = 'main';
+  render();
+  const az = new URLSearchParams(location.search).get('azione');
+  if (az) { history.replaceState(null, '', location.pathname); ({ oggi: () => openDay(dkey()), nota: () => CMDS[0].run(), cerca: () => openCmd(), memo: () => CMDS[7].run(), promemoria: () => newReminder(), idea: () => setTimeout(() => $('[data-hcap] textarea')?.focus(), 200) })[az]?.(); } checkReminders();
   if ('serviceWorker' in navigator && location.protocol === 'https:') { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {} }
 })();
 }
