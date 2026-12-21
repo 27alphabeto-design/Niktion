@@ -23,6 +23,10 @@ Pubblicata con GitHub Pages: **https://27alphabeto-design.github.io/niktion/**
 
 Per aggiornarla basta sostituire i file in questo repository: l'app installata si aggiorna alla riapertura e le note restano sul dispositivo.
 
+## Note segrete
+
+Cifrate sul dispositivo con AES-256-GCM; la chiave deriva dalla password con PBKDF2-SHA256 (600.000 iterazioni). La password non viene mai salvata: se la perdi, le note segrete non si recuperano. Si bloccano uscendo dall'app o dopo 5 minuti.
+
 ## Backup
 
 Impostazioni (ingranaggio) → *Esporta backup* salva un file con note, libri, contatti e allegati. *Importa backup* lo ripristina, unendolo o sostituendo tutto.
@@ -44,3 +48,7 @@ archivi separati: la sincronizzazione tra dispositivi è il prossimo passo natur
 
 Inter (moderno), Lora (classico), Playfair Display (elegante), JetBrains Mono (macchina da scrivere), Caveat (a mano).
 Per cambiarli: elenco `FONTS` in `app.js` e il link a Google Fonts in `index.html`.
+
+## Licenza
+
+Tutti i diritti riservati. Vedi `LICENSE`.

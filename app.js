@@ -45,6 +45,58 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } cat
 let toastT;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2200); }
 
+/* ---------- note segrete: cifratura AES-256-GCM, chiave da PBKDF2-SHA256 ----------
+   La password non viene mai salvata. Su disco restano solo: sale, numero di iterazioni,
+   un piccolo testo di controllo cifrato e, per ogni nota segreta, il contenuto cifrato. */
+const TE = new TextEncoder(), TD = new TextDecoder();
+const toB64 = buf => { const u = new Uint8Array(buf); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); };
+const fromB64 = x => Uint8Array.from(atob(x), c => c.charCodeAt(0));
+const Vault = {
+  key: null, plain: new Map(), timer: null, pending: new Map(),
+  get open() { return !!this.key; },
+  async derive(pw, salt, iter) {
+    const base = await crypto.subtle.importKey('raw', TE.encode(pw), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  },
+  async seal(obj, key = this.key) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, TE.encode(JSON.stringify(obj)));
+    return { iv: toB64(iv), ct: toB64(ct) };
+  },
+  async unseal(box, key = this.key) { return JSON.parse(TD.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(box.iv) }, key, fromB64(box.ct)))); },
+  async create(pw) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 600000, key = await this.derive(pw, salt, iter);
+    S.vault = { v: 1, salt: toB64(salt), iter, check: await this.seal({ ok: 'niktion' }, key) };
+    this.key = key; this.poke(); save();
+  },
+  async test(pw) {
+    const v = S.vault, key = await this.derive(pw, fromB64(v.salt), v.iter);
+    try { return (await this.unseal(v.check, key)).ok === 'niktion' ? key : null; } catch (e) { return null; }
+  },
+  async unlock(pw) {
+    const key = await this.test(pw); if (!key) return false;
+    this.key = key; this.plain.clear();
+    for (const n of S.notes.filter(n => n.secret && n.enc)) { try { this.plain.set(n.id, { ...(await this.unseal(n.enc)), id: n.id, _secret: true }); } catch (e) {} }
+    this.poke(); return true;
+  },
+  queue(id) { clearTimeout(this.pending.get(id)); this.pending.set(id, setTimeout(() => this.persist(id), 400)); },
+  async persist(id) {
+    clearTimeout(this.pending.get(id)); this.pending.delete(id);
+    const p = this.plain.get(id), n = note(id); if (!p || !n || !this.key) return;
+    n.enc = await this.seal({ title: p.title || '', html: p.html || '', files: p.files || [] }); save();
+  },
+  async lock() {
+    if (!this.key) return;
+    await Promise.all([...this.pending.keys()].map(id => this.persist(id)));
+    this.key = null; this.plain.clear(); clearTimeout(this.timer);
+    if (note(ui.noteId)?.secret) { ed.innerHTML = ''; $('#edTitle').value = ''; $('#editor').dataset.id = ''; closeAc(); }
+    render();
+  },
+  poke() { clearTimeout(this.timer); if (this.key) this.timer = setTimeout(() => { this.lock(); toast('Note segrete bloccate'); }, 5 * 60e3); },
+};
+const view = n => !n ? n : n.secret ? (Vault.plain.get(n.id) || null) : n;
+const LOCK = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>';
+
 /* I 5 caratteri disponibili (non di più, per restare leggeri) */
 const FONTS = [
   ['Inter', 'Moderno'],
@@ -102,7 +154,7 @@ const isC = d => d && 'first' in d;
 const cName = c => [c.first, c.last].join(' ').trim() || c.stage || 'Senza nome';
 const cTag = c => c.stage || [c.first, c.last].join(' ').trim() || 'Senza nome';
 const initials = c => (c.first || c.last ? (c.first || '').slice(0, 1) + (c.last || '').slice(0, 1) : (c.stage || '?').slice(0, 2)).toUpperCase();
-const cur = () => ui.sel.type === 'contacts' ? contact(ui.contactId) : note(ui.noteId);
+const cur = () => ui.sel.type === 'contacts' ? contact(ui.contactId) : view(note(ui.noteId));
 const webUrl = w => !w ? '' : /^https?:\/\//i.test(w) ? w : 'https://' + w;
 const sortC = () => [...S.contacts].sort((a, b) => (a.last || a.stage || a.first).localeCompare(b.last || b.stage || b.first, 'it'));
 const ORDER = { side: 0, list: 1, main: 2 };
@@ -207,9 +259,11 @@ function snippet(n, q) {
   const s = Math.max(0, i - 40); return (s ? '…' : '') + hl(t.slice(s, i + 100), q);
 }
 function noteItem(n, q) {
-  const f = folder(n.folderId), bks = S.books.filter(b => b.chapters.includes(n.id));
-  return `<button class="it${n.id === ui.noteId ? ' on' : ''}" data-note="${n.id}">
-    <h3>${hl(n.title || 'Senza titolo', q)}</h3><div class="sn">${snippet(n, q)}</div>
+  const f = folder(n.folderId), bks = S.books.filter(b => b.chapters.includes(n.id)), v = view(n);
+  const title = n.secret ? (v ? v.title || 'Senza titolo' : 'Nota segreta') : n.title || 'Senza titolo';
+  const sn = n.secret ? (v ? esc(strip(v.html).slice(0, 140)) || '<i>Nessun testo</i>' : 'Contenuto cifrato') : snippet(n, q);
+  return `<button class="it${n.id === ui.noteId ? ' on' : ''}${n.secret ? ' sec' : ''}" data-note="${n.id}">
+    <h3>${n.secret ? `<span class="lki">${LOCK}</span>` : ''}${hl(title, n.secret ? '' : q)}</h3><div class="sn">${sn}</div>
     <div class="dt"><span>${fmtDate(n.updated)}</span>${f ? `<span class="tag">${SV.folder}${esc(f.name)}</span>` : ''}${bks.map(b => `<span class="tag">${SV.book}${esc(b.title)}</span>`).join('')}${n.files.length ? `<span class="tag">${SV.clip}${n.files.length}</span>` : ''}</div></button>`;
 }
 function contactItem(c, q) {
@@ -236,7 +290,7 @@ function renderList() {
   $('#q').placeholder = ui.sel.type === 'contacts' ? 'Cerca contatti e note' : 'Cerca in note e contatti';
   let h = '';
   if (q) {
-    const hits = S.notes.filter(n => (n.title + ' ' + strip(n.html) + ' ' + n.files.map(f => f.name).join(' ')).toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
+    const hits = S.notes.filter(n => !n.secret && (n.title + ' ' + strip(n.html) + ' ' + n.files.map(f => f.name).join(' ')).toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
     const bh = S.books.filter(b => b.title.toLowerCase().includes(q));
     const ch = sortC().filter(c => [c.first, c.last, c.stage, c.email, c.phone, c.web, strip(c.html)].join(' ').toLowerCase().includes(q));
     h = ch.map(c => contactItem(c, q)).join('') + bh.map(b => `<button class="it" data-book="${b.id}"><h3>${hl(b.title, q)}</h3><div class="sn">Libro · ${b.chapters.length} capitoli</div></button>`).join('') +
@@ -247,10 +301,10 @@ function renderList() {
     const b = book(ui.sel.id);
     h = `<button class="readbtn" id="readBook">${SV.book}Leggi il libro</button>` +
       (b.chapters.length ? '<div class="chs">' + b.chapters.map((id, i) => {
-        const n = note(id); return `<div class="ch" draggable="true" data-i="${i}">
+        const n = note(id), v = view(n); return `<div class="ch" draggable="true" data-i="${i}">
         <span class="grip" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="5" cy="3" r="1.5"/><circle cx="11" cy="3" r="1.5"/><circle cx="5" cy="8" r="1.5"/><circle cx="11" cy="8" r="1.5"/><circle cx="5" cy="13" r="1.5"/><circle cx="11" cy="13" r="1.5"/></svg></span>
         <span class="chn">${i + 1}</span>
-        <button class="cht" data-open="${id}">${esc(n?.title || 'Senza titolo')}</button>
+        <button class="cht" data-open="${id}">${n?.secret ? `<span class="lki">${LOCK}</span>` : ''}${esc(n?.secret ? (v ? v.title || 'Senza titolo' : 'Capitolo segreto') : n?.title || 'Senza titolo')}</button>
         <button class="mv" data-mv="-1" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Sposta su">${SV.up}</button>
         <button class="mv" data-mv="1" data-i="${i}" ${i < b.chapters.length - 1 ? '' : 'disabled'} aria-label="Sposta giù">${SV.down}</button>
         <button class="mv x" data-rm="${i}" aria-label="Togli dal libro" title="Togli dal libro">${SV.x}</button></div>`;
@@ -261,6 +315,7 @@ function renderList() {
     if (S.sample) h += '<p class="sample">Note di esempio: puoi modificarle o eliminarle.</p>';
   }
   $('#items').innerHTML = h;
+  $('#lockNow').hidden = !Vault.open;
   animateList(q);
   const cnt = q ? null : ui.sel.type === 'book' ? book(ui.sel.id).chapters.length : ui.sel.type === 'contacts' ? S.contacts.length : visibleNotes().length;
   $('#lcount').textContent = cnt == null ? '' : ui.sel.type === 'book' ? `${cnt} ${cnt === 1 ? 'capitolo' : 'capitoli'}` : ui.sel.type === 'contacts' ? `${cnt} ${cnt === 1 ? 'contatto' : 'contatti'}` : `${cnt} ${cnt === 1 ? 'nota' : 'note'}`;
@@ -306,22 +361,26 @@ function openContact(id, quiet) { if (!quiet && ui.contactId !== id) Snd.play('o
 let lastMain = '';
 function renderMain() {
   const showBook = ui.sel.type === 'book' && !ui.noteId;
-  const n = !showBook && cur();
-  $('#empty').hidden = showBook || !!n;
+  const sn = ui.sel.type !== 'contacts' && ui.noteId && note(ui.noteId);
+  const locked = !showBook && !!sn && sn.secret && !Vault.plain.has(sn.id);
+  const n = !showBook && !locked && cur();
+  $('#lockv').hidden = !locked;
+  if (locked) { $('#lkErr').textContent = ''; $('#lkPw').value = ''; }
+  $('#empty').hidden = showBook || !!n || locked;
   $('#reader').hidden = !showBook;
   $('#editor').hidden = showBook || !n;
   $('#empty p').textContent = ui.sel.type === 'contacts' ? 'Nessun contatto selezionato' : 'Nessuna nota selezionata';
   if (showBook) renderBook();
   else if (n) fillEditor(n);
   /* zoom morbido quando si apre un contenuto diverso */
-  const key = showBook ? 'b' + ui.sel.id : n ? n.id : 'e' + ui.sel.type;
-  if (key !== lastMain) { lastMain = key; const el = showBook ? $('#reader') : n ? $('#editor') : $('#empty'); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
+  const key = showBook ? 'b' + ui.sel.id : locked ? 'l' + sn.id : n ? n.id : 'e' + ui.sel.type;
+  if (key !== lastMain) { lastMain = key; const el = showBook ? $('#reader') : locked ? $('#lockv') : n ? $('#editor') : $('#empty'); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
 }
 
 /* --- lettura libro: un file unico, ogni nota è un capitolo --- */
 function renderBook() {
   const b = book(ui.sel.id); if (!b) return;
-  const chs = b.chapters.map(note).filter(Boolean);
+  const chs = b.chapters.map(note).filter(Boolean).map(n => n.secret ? (view(n) || { id: n.id, title: 'Capitolo segreto', html: '<p class="lockedp">Questo capitolo è cifrato. Aprilo e inserisci la password per leggerlo.</p>', files: [] }) : n);
   $('#book').innerHTML = `<div class="cover"><small>Libro · ${chs.length} capitoli</small><h1>${esc(b.title)}</h1><button id="bkRename">Rinomina</button></div>` +
     (chs.length ? `<nav class="toc"><h3>Indice</h3><ol>${chs.map(n => `<li><button data-jump="${n.id}">${esc(n.title || 'Senza titolo')}</button></li>`).join('')}</ol></nav>` +
       chs.map((n, i) => `<article class="chapter pop" style="animation-delay:${Math.min(i, 6) * 60 + 120}ms" id="c-${n.id}"><div class="lbl">Capitolo ${i + 1}</div><h2 class="ct">${esc(n.title || 'Senza titolo')}</h2><div class="cbody">${n.html}</div>${filesHTML(n, false)}<button class="edit" data-editch="${n.id}">✎ Modifica capitolo</button></article>`).join('')
@@ -344,7 +403,7 @@ $('#bkAdd').addEventListener('click', async () => {
 });
 $('#bkCopy').addEventListener('click', async () => {
   const b = book(ui.sel.id);
-  const txt = b.title + '\n\n' + b.chapters.map(note).filter(Boolean).map((n, i) => `Capitolo ${i + 1} — ${n.title || 'Senza titolo'}\n\n${strip(n.html)}`).join('\n\n');
+  const txt = b.title + '\n\n' + b.chapters.map(note).filter(Boolean).map(n => n.secret ? (view(n) || { title: 'Capitolo segreto', html: '' }) : n).map((n, i) => `Capitolo ${i + 1} — ${n.title || 'Senza titolo'}\n\n${strip(n.html)}`).join('\n\n');
   try { await navigator.clipboard.writeText(txt); $('#bkCopy').textContent = 'Copiato ✓'; } catch (e) { $('#bkCopy').textContent = 'Copia non riuscita'; }
   setTimeout(() => $('#bkCopy').textContent = 'Copia Testo', 1800);
 });
@@ -359,13 +418,15 @@ function fillEditor(n) {
     else $('#edTitle').value = n.title;
   }
   refreshLinks(ed);
-  ['#edTitle', '#edBooks', '#edFolder', '#edBook'].forEach(x => $(x).hidden = c);
+  ['#edTitle', '#edBooks', '#edFolder', '#edBook', '#edLock'].forEach(x => $(x).hidden = c);
   $('#cHead').hidden = !c;
   ed.dataset.ph = c ? 'Scrivi qui tutto quello che sai su questa persona… # collega una nota, @ un altro contatto' : 'Inizia a scrivere… usa # per collegare una nota e @ per un contatto';
   $('#edFiles').innerHTML = filesHTML(n, true);
   renderBacklinks(n);
   if (c) { fillContactHead(n); $('#edBack span').textContent = 'Contatti'; $('#edBack').style.display = ''; return; }
-  $('#edFolder').innerHTML = `<option value="">Nessuna cartella</option>` + S.folders.map(f => `<option value="${f.id}"${f.id === n.folderId ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
+  const meta = note(n.id) || n;
+  $('#edLock').classList.toggle('on', !!meta.secret); $('#edLock').title = $('#edLock').ariaLabel = meta.secret ? 'Rendi nota normale' : 'Rendi nota segreta';
+  $('#edFolder').innerHTML = `<option value="">Nessuna cartella</option>` + S.folders.map(f => `<option value="${f.id}"${f.id === meta.folderId ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
   const inB = S.books.filter(b => b.chapters.includes(n.id));
   $('#edBook').innerHTML = `<option value="">Aggiungi a libro…</option>` + S.books.filter(b => !inB.includes(b)).map(b => `<option value="${b.id}">${esc(b.title)}</option>`).join('');
   $('#edBooks').innerHTML = inB.map(b => `<span>${SV.book}${esc(b.title)} · cap. ${b.chapters.indexOf(n.id) + 1}<button data-unbook="${b.id}" aria-label="Togli da ${esc(b.title)}">✕</button></span>`).join('');
@@ -376,7 +437,7 @@ function fillEditor(n) {
 function filesHTML(n, edit) {
   return n.files.map(f => `<div class="file"><span class="fi">${esc((f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span><a href="#" data-fopen="${n.id}|${f.id}">${esc(f.name)}</a><small>${size(f.size)}</small>${edit ? `<button data-fdel="${f.id}" aria-label="Rimuovi file">×</button>` : ''}</div>`).join('');
 }
-const touch = () => { const n = cur(); if (!n) return; n.updated = Date.now(); if (S.sample) S.sample = false; save(); renderList(); };
+const touch = () => { const n = cur(); if (!n) return; n.updated = Date.now(); if (n._secret) { note(n.id).updated = n.updated; Vault.queue(n.id); Vault.poke(); } if (S.sample) S.sample = false; save(); renderList(); };
 ed.addEventListener('input', () => { const n = cur(); if (!n) return; n.html = ed.innerHTML; touch(); checkTrigger(); });
 
 /* --- scheda contatto --- */
@@ -405,7 +466,7 @@ $('#edLinks').addEventListener('click', e => { const l = e.target.closest('[data
 
 /* --- collegamenti # e @ --- */
 function refreshLinks(root) {
-  root.querySelectorAll('[data-ln]').forEach(a => { const n = note(a.dataset.ln); a.classList.toggle('broken', !n); if (n) a.textContent = '#' + (n.title || 'Senza titolo'); });
+  root.querySelectorAll('[data-ln]').forEach(a => { const n = note(a.dataset.ln); a.classList.toggle('broken', !n); if (n) a.textContent = '#' + (n.secret ? (view(n)?.title || 'Nota segreta') : n.title || 'Senza titolo'); });
   root.querySelectorAll('[data-lc]:not(button)').forEach(a => { const c = contact(a.dataset.lc); a.classList.toggle('broken', !c); if (c) a.textContent = '@' + cTag(c); });
 }
 function follow(a) {
@@ -430,7 +491,7 @@ function checkTrigger() {
 function renderAc(r) {
   const q = ac.q.toLowerCase(), d = cur();
   if (ac.kind === '#') {
-    ac.items = S.notes.filter(n => n.id !== d?.id && (n.title || 'senza titolo').toLowerCase().includes(q)).slice(0, 6)
+    ac.items = S.notes.filter(n => !n.secret && n.id !== d?.id && (n.title || 'senza titolo').toLowerCase().includes(q)).slice(0, 6)
       .map(n => ({ id: n.id, label: n.title || 'Senza titolo', sub: folder(n.folderId)?.name || 'Nota', icon: SV.doc }));
     if (ac.q) ac.items.push({ create: true, label: `Crea la nota “${ac.q}”`, icon: SV.plus });
   } else {
@@ -488,7 +549,7 @@ $('#edDel').addEventListener('click', async () => {
     Snd.play('del'); S.contacts = S.contacts.filter(c => c.id !== ui.contactId); ui.contactId = null; $('#editor').dataset.id = ''; save(); render(); go('list'); return;
   }
   if (await dialog({ title: 'Eliminare la nota?', text: 'La nota verrà tolta anche dai libri. Non si può annullare.', ok: 'Elimina', danger: true }) !== '__ok') return;
-  Snd.play('del'); S.notes = S.notes.filter(n => n.id !== ui.noteId); S.books.forEach(b => b.chapters = b.chapters.filter(id => id !== ui.noteId));
+  Snd.play('del'); Vault.plain.delete(ui.noteId); S.notes = S.notes.filter(n => n.id !== ui.noteId); S.books.forEach(b => b.chapters = b.chapters.filter(id => id !== ui.noteId));
   ui.noteId = null; $('#editor').dataset.id = ''; save(); render(); go(ui.sel.type === 'book' ? 'main' : 'list');
 });
 /* incolla come testo semplice */
@@ -546,22 +607,24 @@ $('#tbFile').addEventListener('change', async e => {
 });
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-fopen]'); if (a) {
-    e.preventDefault(); const [nid, fid] = a.dataset.fopen.split('|'); const f = (note(nid) || contact(nid))?.files.find(x => x.id === fid); if (!f) return;
+    e.preventDefault(); const [nid, fid] = a.dataset.fopen.split('|'); const f = (Vault.plain.get(nid) || note(nid) || contact(nid))?.files.find(x => x.id === fid); if (!f) return;
     fetch(f.data).then(r => r.blob()).then(bl => { const u = URL.createObjectURL(bl); const l = document.createElement('a'); l.href = u; l.target = '_blank'; l.rel = 'noopener'; l.click(); }).catch(() => {});
   }
   const d = e.target.closest('[data-fdel]'); if (d) { const n = cur(); n.files = n.files.filter(f => f.id !== d.dataset.fdel); touch(); fillEditor(n); }
 });
 
 /* ---------- finestra di dialogo (sostituisce prompt/confirm) ---------- */
+let dlgSeq = 0;
 function dialog(o) {
+  const my = ++dlgSeq;
   return new Promise(res => {
     const box = $('#dlg'); $('#dlgTitle').textContent = o.title; $('#dlgText').textContent = o.text || '';
     const inp = $('#dlgInput'), sel = $('#dlgSelect');
-    inp.hidden = o.input == null; inp.value = o.input || ''; inp.placeholder = o.ph || '';
+    inp.hidden = o.input == null; inp.value = o.input || ''; inp.placeholder = o.ph || ''; inp.type = o.password ? 'password' : 'text'; inp.autocomplete = 'off';
     sel.hidden = !o.select; if (o.select) sel.innerHTML = o.select.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
     $('#dlgBtns').innerHTML = (o.del ? `<button type="button" class="del" data-r="del">${esc(o.del)}</button>` : '') + (o.noCancel ? '' : '<button type="button" data-r="no">Annulla</button>') + `<button type="submit" class="ok${o.danger ? ' red' : ''}">${esc(o.ok || 'Ok')}</button>`;
     box.classList.remove('closing'); box.hidden = false; setTimeout(() => (o.input != null ? inp : o.select ? sel : $('.dbtns .ok')).focus(), 30);
-    const done = v => { box.classList.add('closing'); setTimeout(() => { box.hidden = true; box.classList.remove('closing'); }, 190); $('#dlgForm').onsubmit = null; $('#dlgBtns').onclick = null; res(v); };
+    const done = v => { box.classList.add('closing'); setTimeout(() => { if (dlgSeq !== my) return; box.hidden = true; box.classList.remove('closing'); inp.value = ''; inp.type = 'text'; }, 190); $('#dlgForm').onsubmit = null; $('#dlgBtns').onclick = null; res(v); };
     $('#dlgForm').onsubmit = ev => { ev.preventDefault(); done(o.input != null ? (inp.value.trim() || null) : o.select ? sel.value : '__ok'); };
     $('#dlgBtns').onclick = ev => { const r = ev.target.dataset.r; if (r === 'no') done(null); if (r === 'del') done('__del'); };
     box.onclick = ev => { if (ev.target === box) done(null); };
@@ -572,6 +635,63 @@ function dialog(o) {
 /* ---------- navigazione su iPhone ---------- */
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
 
+/* ---------- azioni sulle note segrete ---------- */
+async function askNewPassword(title) {
+  for (;;) {
+    const a = await dialog({ title, text: 'Almeno 8 caratteri. Non viene salvata da nessuna parte: se la dimentichi, le note segrete non si possono più aprire.', input: '', password: true, ph: 'Nuova password', ok: 'Avanti' });
+    if (!a) return null;
+    if (a.length < 8) { Snd.play('err'); await dialog({ title: 'Password troppo corta', text: 'Usa almeno 8 caratteri, meglio una frase.', ok: 'Ok', noCancel: true }); continue; }
+    const b = await dialog({ title: 'Ripeti la password', input: '', password: true, ph: 'Ripeti', ok: 'Conferma' });
+    if (b == null) return null;
+    if (a !== b) { Snd.play('err'); await dialog({ title: 'Le password non coincidono', text: 'Riprova.', ok: 'Ok', noCancel: true }); continue; }
+    return a;
+  }
+}
+async function ensureVault() {
+  if (Vault.open) return true;
+  if (!S.vault) { const pw = await askNewPassword('Scegli la password delle note segrete'); if (!pw) return false; toast('Creo la chiave…'); await Vault.create(pw); Snd.play('done'); return true; }
+  const pw = await dialog({ title: 'Sblocca le note segrete', input: '', password: true, ph: 'Password', ok: 'Sblocca' });
+  if (!pw) return false;
+  if (await Vault.unlock(pw)) { Snd.play('link'); render(); return true; }
+  Snd.play('err'); toast('Password errata'); return false;
+}
+async function newSecret() {
+  if (!(await ensureVault())) return;
+  const now = Date.now(), n = { id: uid(), title: '', html: '', files: [], folderId: ui.sel.type === 'folder' ? ui.sel.id : null, secret: true, enc: null, created: now, updated: now };
+  S.notes.unshift(n); Vault.plain.set(n.id, { id: n.id, title: '', html: '', files: [], _secret: true });
+  if (ui.sel.type === 'book') book(ui.sel.id).chapters.push(n.id);
+  if (ui.sel.type === 'contacts') ui.sel = { type: 'all' };
+  await Vault.persist(n.id); ui.q = ''; $('#q').value = ''; openNote(n.id, true); Snd.play('create'); setTimeout(() => $('#edTitle').focus(), 50);
+}
+$('#newSecret').addEventListener('click', newSecret);
+$('#newSecret2').addEventListener('click', newSecret);
+$('#lockNow').addEventListener('click', () => { Snd.play('tap'); Vault.lock(); });
+$('#edLock').addEventListener('click', async () => {
+  const n = note(ui.noteId); if (!n) return;
+  if (!n.secret) {
+    if (!(await ensureVault())) return;
+    Vault.plain.set(n.id, { id: n.id, title: n.title, html: n.html, files: n.files, _secret: true });
+    n.title = ''; n.html = ''; n.files = []; n.secret = true; await Vault.persist(n.id);
+    Snd.play('link'); toast('Nota cifrata'); render();
+  } else {
+    if (await dialog({ title: 'Rendere la nota normale?', text: 'Il contenuto non sarà più cifrato e chiunque apra l’app potrà leggerlo.', ok: 'Rendi normale', danger: true }) !== '__ok') return;
+    const p = Vault.plain.get(n.id); Object.assign(n, { title: p.title, html: p.html, files: p.files }); delete n.enc; n.secret = false; Vault.plain.delete(n.id);
+    save(); Snd.play('tap'); render();
+  }
+});
+async function tryUnlock(e) {
+  e?.preventDefault(); const pw = $('#lkPw').value; $('#lkPw').value = ''; if (!pw) return;
+  $('#lkGo').disabled = true; $('#lkGo').textContent = 'Sblocco…';
+  const ok = S.vault ? await Vault.unlock(pw) : false;
+  $('#lkGo').disabled = false; $('#lkGo').textContent = 'Sblocca';
+  if (ok) { Snd.play('link'); lastMain = ''; render(); }
+  else { Snd.play('err'); $('#lkErr').textContent = 'Password errata'; const b = $('#lockv .lkbox'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); $('#lkPw').focus(); }
+}
+$('#lkForm').addEventListener('submit', tryUnlock);
+document.addEventListener('visibilitychange', () => { if (document.hidden) Vault.lock(); });
+document.addEventListener('pointerdown', () => Vault.open && Vault.poke(), true);
+document.addEventListener('keydown', () => Vault.open && Vault.poke(), true);
+
 /* ---------- impostazioni: aspetto, suoni, backup ---------- */
 const prefs = () => (S.prefs ||= { theme: 'auto', sound: true, lastBackup: null });
 function applyPrefs() {
@@ -581,6 +701,8 @@ function applyPrefs() {
   Snd.on = p.sound !== false;
   document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-checked', b.dataset.themeSet === p.theme));
   $('#setSound').checked = Snd.on;
+  $('#secInfo').textContent = !S.vault ? 'Nessuna password impostata. Crea una nota segreta per sceglierla.' : Vault.open ? 'Sbloccate. Si bloccano da sole quando esci dall’app o dopo 5 minuti.' : 'Bloccate.';
+  $('#secLock').hidden = !Vault.open; $('#secPw').hidden = !S.vault;
   $('#bkInfo').textContent = p.lastBackup ? 'Ultimo backup: ' + new Date(p.lastBackup).toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Nessun backup ancora. Salva il file su iCloud Drive o in un posto sicuro.';
 }
 const setBox = $('#set');
@@ -593,6 +715,16 @@ setBox.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(
 document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => { prefs().theme = b.dataset.themeSet; applyPrefs(); Snd.play('tap'); save(); }));
 $('#setSound').addEventListener('change', e => { prefs().sound = e.target.checked; applyPrefs(); Snd.play('tap'); save(); });
 
+$('#secLock').addEventListener('click', () => { Vault.lock(); applyPrefs(); Snd.play('tap'); });
+$('#secPw').addEventListener('click', async () => {
+  closeSettings(); if (!(await ensureVault())) return;
+  const pw = await askNewPassword('Nuova password'); if (!pw) return;
+  toast('Cifro di nuovo le note…');
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 600000, key = await Vault.derive(pw, salt, iter);
+  for (const n of S.notes.filter(n => n.secret)) { const p = Vault.plain.get(n.id); if (p) n.enc = await Vault.seal({ title: p.title, html: p.html, files: p.files }, key); }
+  S.vault = { v: 1, salt: toB64(salt), iter, check: await Vault.seal({ ok: 'niktion' }, key) };
+  Vault.key = key; save(); Snd.play('done'); toast('Password cambiata');
+});
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 $('#bkExport').addEventListener('click', async () => {
   const name = `Niktion-backup-${today()}.json`;
@@ -612,10 +744,16 @@ $('#bkImport').addEventListener('change', async e => {
   const r = await dialog({ title: 'Importare il backup?', text: `Backup del ${when}: ${d.notes.length} note, ${(d.contacts || []).length} contatti, ${(d.books || []).length} libri. “Unisci” aggiunge le cose mancanti e tiene la versione più recente di ogni nota.`, ok: 'Unisci', del: 'Sostituisci tutto' });
   if (r === '__del') {
     if (await dialog({ title: 'Sostituire tutto?', text: 'Le note attuali di questo dispositivo verranno sostituite dal backup.', ok: 'Sostituisci', danger: true }) !== '__ok') return;
+    Vault.key = null; Vault.plain.clear();
     S = { folders: [], books: [], notes: [], contacts: [], ...d, prefs: S.prefs };
   } else if (r === '__ok') {
     const merge = (key, byDate) => { S[key] ||= []; (d[key] || []).forEach(x => { const i = S[key].findIndex(y => y.id === x.id); if (i < 0) S[key].push(x); else if (byDate && (x.updated || 0) > (S[key][i].updated || 0)) S[key][i] = x; }); };
+    let skipped = 0;
+    if (d.vault && !S.vault) S.vault = d.vault;
+    else if (d.vault && S.vault && d.vault.salt !== S.vault.salt) { const n0 = d.notes.length; d.notes = d.notes.filter(n => !n.secret); skipped = n0 - d.notes.length; }
     merge('notes', true); merge('contacts', true); merge('folders'); merge('books');
+    if (skipped) setTimeout(() => toast(`${skipped} note segrete saltate: usano un’altra password`), 2400);
+    if (Vault.open) for (const n of S.notes.filter(n => n.secret && !Vault.plain.has(n.id))) { try { Vault.plain.set(n.id, { ...(await Vault.unseal(n.enc)), id: n.id, _secret: true }); } catch (x) {} }
   } else return;
   S.sample = false; ui.sel = { type: 'all' }; ui.noteId = null; ui.contactId = null; $('#editor').dataset.id = '';
   save(); closeSettings(); render(); Snd.play('done'); toast('Backup importato');

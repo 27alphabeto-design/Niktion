@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Niktion</title>
-<meta name="claude:search" content="Niktion è un'app per prendere appunti in stile Note di Apple, con cartelle per dividere le note, ricerca, file allegati e testo formattato con cinque font, titoli, allineamento e colori. Le note si possono raccogliere in libri, letti come un unico documento in cui ogni nota è un capitolo da riordinare. Include backup, suoni, modalità giorno e notte e una rubrica di contatti da menzionare con @ e collegamenti tra note con #. Ha uno stile Apple con un marrone tabacco-cioccolato ed è installabile su iPhone e Mac.">
+<meta name="claude:search" content="Niktion è un'app per prendere appunti in stile Note di Apple, con cartelle per dividere le note, ricerca, file allegati e testo formattato con cinque font, titoli, allineamento e colori. Le note si possono raccogliere in libri, letti come un unico documento in cui ogni nota è un capitolo da riordinare. Include note segrete cifrate con password, backup, suoni, modalità giorno e notte e una rubrica di contatti da menzionare con @ e collegamenti tra note con #. Ha uno stile Apple con un marrone tabacco-cioccolato ed è installabile su iPhone e Mac.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4E2E1E">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -75,8 +75,8 @@
     <button class="back" data-go="side"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Cartelle</button>
     <div class="lrow">
       <h1 id="ltitle">Tutte le note</h1>
-      <button id="newNote" class="round" aria-label="Nuova nota" title="Nuova nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.4 2.6a2 2 0 012.9 2.9L12 14.8 8.5 15.5l.7-3.5z"/></svg>
-      </button>
+      <span class="hbtns"><button id="lockNow" class="round" hidden aria-label="Blocca le note segrete" title="Blocca le note segrete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 017.5-2"/></svg></button><button id="newSecret" class="round" aria-label="Nuova nota segreta" title="Nuova nota segreta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="13" height="10" rx="2"/><path d="M7 11V8a3.5 3.5 0 017 0v3M20 4v5M17.5 6.5h5"/></svg></button><button id="newNote" class="round" aria-label="Nuova nota" title="Nuova nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.4 2.6a2 2 0 012.9 2.9L12 14.8 8.5 15.5l.7-3.5z"/></svg>
+      </button></span>
     </div>
     <label class="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -84,7 +84,7 @@
     </label>
   </header>
   <div id="items"></div>
-  <footer class="lfoot glassy"><span id="lcount"></span><button id="newNote2" class="round" aria-label="Nuova nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.4 2.6a2 2 0 012.9 2.9L12 14.8 8.5 15.5l.7-3.5z"/></svg></button></footer>
+  <footer class="lfoot glassy"><button id="newSecret2" class="round left" aria-label="Nuova nota segreta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="13" height="10" rx="2"/><path d="M7 11V8a3.5 3.5 0 017 0v3M20 4v5M17.5 6.5h5"/></svg></button><span id="lcount"></span><button id="newNote2" class="round" aria-label="Nuova nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.4 2.6a2 2 0 012.9 2.9L12 14.8 8.5 15.5l.7-3.5z"/></svg></button></footer>
 </section>
 
 <!-- COLONNA 3: editor, lettura libro, vuoto -->
@@ -99,6 +99,7 @@
       <button class="back" id="edBack"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg><span>Note</span></button>
       <span id="status" class="status"></span>
       <div class="emeta">
+        <button id="edLock" class="icon" aria-label="Rendi nota segreta" title="Rendi nota segreta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></button>
         <select id="edFolder" aria-label="Cartella"></select>
         <select id="edBook" aria-label="Aggiungi a un libro"></select>
         <button id="edDel" class="icon danger" title="Elimina nota" aria-label="Elimina nota">
@@ -164,6 +165,18 @@
     </div>
   </section>
 
+  <section id="lockv" hidden>
+    <div class="ebar glassy"><button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Note</button><span></span><span></span></div>
+    <form id="lkForm" class="lkbox" autocomplete="off">
+      <div class="lkicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></div>
+      <h2>Nota segreta</h2>
+      <p>Il contenuto è cifrato. Inserisci la password per leggerlo.</p>
+      <input id="lkPw" type="password" autocomplete="off" placeholder="Password" aria-label="Password delle note segrete">
+      <button id="lkGo" type="submit">Sblocca</button>
+      <p id="lkErr" class="lkerr" role="alert"></p>
+    </form>
+  </section>
+
   <section id="reader" hidden>
     <div class="ebar glassy">
       <button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Capitoli</button>
@@ -193,6 +206,12 @@
     <h3>Suoni</h3>
     <div class="cgrp"><label class="srow"><span>Suoni dell’app</span><input type="checkbox" id="setSound" class="switch"></label></div>
     <p class="foot">Suoni brevi quando apri, crei, colleghi o elimini qualcosa.</p>
+    <h3>Note segrete</h3>
+    <div class="cgrp">
+      <button class="srow act" id="secLock">Blocca ora</button>
+      <button class="srow act" id="secPw">Cambia password</button>
+    </div>
+    <p class="foot" id="secInfo"></p>
     <h3>Backup</h3>
     <div class="cgrp">
       <button class="srow act" id="bkExport">Esporta backup</button>
