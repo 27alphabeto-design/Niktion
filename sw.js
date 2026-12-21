@@ -1,5 +1,5 @@
 /* Service worker: fa funzionare Niktion anche senza connessione */
-const CACHE = 'niktion-v25';
+const CACHE = 'niktion-v26';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'logo.svg'];
 
 self.addEventListener('install', e => {

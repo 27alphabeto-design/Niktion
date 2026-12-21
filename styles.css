@@ -1075,3 +1075,5 @@ a.lk.dbl{background:var(--fill);border-radius:6px;padding:0 6px}
 .vplayer.music .vpbody{min-height:200px}
 .vplayer.music .vpbody iframe,.vplayer.music .vpbody #ytFrame{min-height:200px}
 .vplayer.music #vpMin{display:none}
+.synbox{padding:12px 14px}.synst{margin:0 0 10px;font:14px var(--sf);color:var(--label-2)}.synst.err{color:#C0392B}
+.syncbtn{display:flex;flex-wrap:wrap;gap:6px}

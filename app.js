@@ -126,7 +126,7 @@ const DB = {
   put(k, v) { if (!this.db) return false; try { this.db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); return true; } catch (e) { return false; } },
 };
 let S, saveT;
-const save = () => { status('Salvataggio…'); $('#status').classList.remove('saved'); clearTimeout(saveT); saveT = setTimeout(() => { const ok = DB.put('state', S); status(ok ? 'Salvato' : 'Non salvato su questo dispositivo'); if (ok) $('#status').classList.add('saved'); }, 350); };
+const save = () => { status('Salvataggio…'); $('#status').classList.remove('saved'); clearTimeout(saveT); saveT = setTimeout(() => { const ok = DB.put('state', S); status(ok ? 'Salvato' : 'Non salvato su questo dispositivo'); if (ok) $('#status').classList.add('saved'); window.nkSaved?.(); }, 350); };
 const status = t => { $('#status').textContent = t; };
 
 /* ---------- note di esempio ---------- */
@@ -2590,6 +2590,132 @@ $('#vinyl').addEventListener('click', async e => {
 });
 CMDS.push({ id: 'vinyl', l: 'Vinili: musica', k: 'musica canzoni youtube vinile playlist', run: () => vnShow(true) });
 
+/* =====================================================================
+   SINCRONIZZAZIONE CIFRATA — il server conserva solo dati illeggibili
+   Chiave: PBKDF2-SHA256 (600.000 giri) dalla password di sincronizzazione.
+   Sul dispositivo resta una chiave AES non esportabile e un gettone d'accesso;
+   la password non viene mai salvata né inviata.
+   ===================================================================== */
+const SYNC_URL = 'https://poetic-linen-cod-64.hostingersite.com/nk-sync.php';
+const SY = { key: null, tok: null, busy: false, t: null, again: false, msg: '' };
+const syc = () => prefs().sync;
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+async function syDerive(pw, space) {
+  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode('niktion-sync|' + space), iterations: 600000 }, raw, 512);
+  const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return { key, tok: hex(bits.slice(32)) };
+}
+async function syLoad() { if (SY.key) return true; const k = await DB.get('syncKey'); if (k?.key) { SY.key = k.key; SY.tok = k.tok; return true; } return false; }
+const SY_SKIP = ['aiKey', 'aiModels', 'ytKey', 'sync'];
+function syPayload() { const o = JSON.parse(JSON.stringify(S)); o.prefs = { ...(o.prefs || {}) }; SY_SKIP.forEach(k => delete o.prefs[k]); delete o.sample; return o; }
+async function syPack(obj) {
+  let data = new TextEncoder().encode(JSON.stringify(obj)), gz = 0;
+  if (window.CompressionStream) { try { data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); gz = 1; } catch (e) {} }
+  const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new Uint8Array([1, gz]) }, SY.key, data));
+  const out = new Uint8Array(14 + ct.length); out.set([1, gz]); out.set(iv, 2); out.set(ct, 14); return out;
+}
+async function syUnpack(buf) {
+  const u = new Uint8Array(buf), gz = u[1]; let data = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(2, 14), additionalData: new Uint8Array([u[0], gz]) }, SY.key, u.slice(14)));
+  if (gz) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  return JSON.parse(new TextDecoder().decode(data));
+}
+async function syFetch(method, body, base) {
+  const c = syc(); const r = await fetch(c.url || SYNC_URL, { method, cache: 'no-store', headers: { 'X-Space': c.space, 'X-Token': SY.tok, ...(method === 'PUT' ? { 'X-Base': String(base), 'Content-Type': 'application/octet-stream' } : {}) }, body });
+  return r;
+}
+/* unione a tre vie: locale, remoto, ultima versione comune */
+const J = x => JSON.stringify(x ?? null);
+function pick(l, r, b, isNote) {
+  const jl = J(l), jr = J(r); if (jl === jr) return l; const jb = J(b); if (jl === jb) return r; if (jr === jb) return l;
+  if (l && r && typeof l === 'object' && !Array.isArray(l)) {
+    if (l.rows && r.rows && l.props) return { ...r, ...l, props: mergeArr(l.props, r.props, b?.props), rows: mergeArr(l.rows, r.rows, b?.rows) };
+    if (l.updated != null && r.updated != null) { const [win, lose] = (r.updated > l.updated) ? [r, l] : [l, r]; if (isNote && lose.html != null && lose.html !== win.html) return { ...win, hist: [...(win.hist || []), { t: lose.updated, title: lose.title, html: lose.html }].slice(-20) }; return win; }
+  }
+  return l;
+}
+function mergeArr(L = [], R = [], B = [], key = x => x.id, isNote) {
+  const ml = new Map(L.map(x => [key(x), x])), mr = new Map(R.map(x => [key(x), x])), mb = new Map((B || []).map(x => [key(x), x])), out = [], seen = new Set();
+  const one = k => { if (seen.has(k)) return; seen.add(k); const l = ml.get(k), r = mr.get(k), b = mb.get(k);
+    if (l && r) out.push(pick(l, r, b, isNote));
+    else if (l) { if (!b || J(l) !== J(b)) out.push(l); }   // remoto l'ha eliminato: resta solo se qui è cambiato
+    else if (r) { if (!b || J(r) !== J(b)) out.push(r); } };
+  R.forEach(x => { const k = key(x); if (!ml.has(k) && !mb.has(k)) one(k); }); L.forEach(x => one(key(x))); R.forEach(x => one(key(x)));
+  return out;
+}
+function mergeMap(L = {}, R = {}, B = {}) { const o = {}; new Set([...Object.keys(L), ...Object.keys(R)]).forEach(k => { const l = L[k], r = R[k], b = B?.[k]; if (l !== undefined && r !== undefined) { const v = pick(l, r, b); o[k] = J(l) !== J(r) && J(l) !== J(b) && J(r) !== J(b) && typeof l === 'object' && !Array.isArray(l) ? { ...r, ...l } : v; } else if (l !== undefined) { if (b === undefined || J(l) !== J(b)) o[k] = l; } else if (b === undefined || J(r) !== J(b)) o[k] = r; }); return o; }
+const SY_ARR = { notes: 1, folders: 0, books: 0, contacts: 0, habits: 0, templates: 0, dbs: 0, reminders: 0, vinyls: 0 };
+function merge3(L, R, B) {
+  B = B || {}; const o = {};
+  new Set([...Object.keys(L), ...Object.keys(R)]).forEach(k => {
+    if (k in SY_ARR) o[k] = mergeArr(L[k], R[k], B[k], x => x.id, !!SY_ARR[k]);
+    else if (k === 'trash') o[k] = mergeArr(L[k], R[k], B[k], x => `${x.kind}:${x.item?.id}:${x.at}`);
+    else if (k === 'days' || k === 'prefs') o[k] = mergeMap(L[k], R[k], B[k]);
+    else o[k] = pick(L[k], R[k], B[k]);
+  });
+  return o;
+}
+function syApply(m) {
+  const curId = ui.noteId, before = J(note(curId)?.html), keep = { aiKey: S.prefs?.aiKey, aiModels: S.prefs?.aiModels, ytKey: S.prefs?.ytKey, sync: S.prefs?.sync };
+  Object.keys(S).forEach(k => { if (!(k in m) && k !== 'prefs' && k !== 'sample') delete S[k]; });
+  Object.assign(S, m); S.prefs = { ...m.prefs }; Object.entries(keep).forEach(([k, v]) => { if (v !== undefined) S.prefs[k] = v; }); delete S.sample;
+  if (curId && !note(curId) && !contact(curId)) ui.noteId = null;
+  if (curId && note(curId) && J(note(curId).html) !== before && document.activeElement !== ed) $('#editor').dataset.id = '';
+  DB.put('state', S); applyPrefs(); render();
+}
+async function syncNow(why) {
+  const c = syc(); if (!c?.on || !navigator.onLine) return; if (SY.busy) { SY.again = true; return; } if (!(await syLoad())) { syStatus('Serve la password di sincronizzazione su questo dispositivo'); return; }
+  SY.busy = true; syStatus('Sincronizzo…');
+  try {
+    for (let tries = 0; tries < 3; tries++) {
+      const g = await syFetch('GET'); let rev = 0, remote = null;
+      if (g.status === 403) throw new Error('Password o codice di sincronizzazione non corretti');
+      if (g.status === 200) { rev = +g.headers.get('X-Rev') || 0; remote = await syUnpack(await g.arrayBuffer()); } else if (g.status !== 404) throw new Error('Il server ha risposto ' + g.status);
+      const local = syPayload(), base = await DB.get('syncBase');
+      const merged = remote ? merge3(local, remote, rev === c.rev ? base : base) : local;
+      if (J(merged) !== J(local)) syApply(merged);
+      if (!remote || J(merged) !== J(remote)) { const p = await syFetch('PUT', await syPack(merged), rev); if (p.status === 409) continue; if (!p.ok) throw new Error(p.status === 413 ? 'Troppi dati per il server (foto e allegati pesanti)' : 'Invio non riuscito (' + p.status + ')'); rev = +p.headers.get('X-Rev') || rev + 1; }
+      DB.put('syncBase', merged); c.rev = rev; c.at = Date.now(); DB.put('state', S); syStatus(''); break;
+    }
+  } catch (e) { syStatus(e.message === 'Failed to fetch' ? 'Server non raggiungibile: riprovo più tardi' : e.message, true); }
+  SY.busy = false; if (SY.again) { SY.again = false; syncSoon(1500); }
+}
+function syncSoon(ms = 4000) { if (!syc()?.on || SY.applying) return; clearTimeout(SY.t); SY.t = setTimeout(() => syncNow('save'), ms); }
+window.nkSaved = () => syncSoon();
+addEventListener('online', () => syncSoon(500));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(300); });
+function syStatus(t, err) { SY.msg = t; SY.err = !!err; fillSync(); }
+function fillSync() {
+  const c = syc(), el = $('#syncBox'); if (!el) return; const when = c?.at ? new Date(c.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+  el.innerHTML = c?.on ? `<p class="synst${SY.err ? ' err' : ''}">${esc(SY.msg || (when ? 'Ultima sincronizzazione: ' + when : 'Attiva, in attesa della prima sincronizzazione'))}</p><div class="syncbtn"><button class="pill solid" data-sy="now">Sincronizza ora</button><button class="pill" data-sy="code">Codice per l’altro dispositivo</button><button class="pill" data-sy="off">Disattiva qui</button></div>`
+    : `<p class="synst">Spenta. Le note restano solo su questo dispositivo.</p><div class="syncbtn"><button class="pill solid" data-sy="new">Attiva (primo dispositivo)</button><button class="pill" data-sy="join">Collega a uno spazio esistente</button></div>`;
+}
+async function syAskPw(confirm2) {
+  const pw = await dialog({ title: 'Password di sincronizzazione', text: 'Cifra le note prima che lascino il dispositivo. Usa la stessa su telefono e computer. Non viene salvata: se la dimentichi, la copia online non si può aprire (quella sul dispositivo resta).', input: '', password: true, ok: 'Avanti' }); if (!pw) return null;
+  if (pw.length < 8) { toast('Almeno 8 caratteri'); return null; }
+  if (confirm2) { const p2 = await dialog({ title: 'Ripeti la password', input: '', password: true, ok: 'Attiva' }); if (p2 !== pw) { toast('Le due password non coincidono'); return null; } }
+  return pw;
+}
+async function syStart(space, pw, joining) {
+  syStatus('Preparo la chiave…'); const d = await syDerive(pw, space); SY.key = d.key; SY.tok = d.tok;
+  prefs().sync = { on: false, space, url: SYNC_URL, rev: 0 };
+  try { const g = await syFetch('GET'); if (g.status === 403) { SY.key = SY.tok = null; delete prefs().sync; syStatus(''); toast('Codice o password non corretti'); Snd.play('err'); return false; } if (joining && g.status === 404) { SY.key = SY.tok = null; delete prefs().sync; syStatus(''); toast('Nessuno spazio con questo codice'); return false; } }
+  catch (e) { SY.key = SY.tok = null; delete prefs().sync; syStatus(''); toast('Server non raggiungibile: controlla la connessione'); return false; }
+  prefs().sync.on = true; DB.put('syncKey', { key: d.key, tok: d.tok }); DB.put('syncBase', null);
+  if (joining && S.sample) { S.notes = []; S.contacts = []; S.folders = []; S.books = []; delete S.sample; }
+  save(); await syncNow('start'); if (SY.err) return false; toast(joining ? 'Collegato: le note arrivano qui' : 'Sincronizzazione attiva'); return true;
+}
+$('#set').addEventListener('click', async e => {
+  const b = e.target.closest('[data-sy]'); if (!b) return; const a = b.dataset.sy;
+  if (a === 'now') syncNow('manual');
+  else if (a === 'new') { const pw = await syAskPw(true); if (!pw) return; const sp = hex(crypto.getRandomValues(new Uint8Array(16))); if (await syStart(sp, pw)) syShowCode(); }
+  else if (a === 'join') { const code = await dialog({ title: 'Codice di sincronizzazione', text: 'Lo trovi sull’altro dispositivo: Impostazioni → Sincronizzazione → Codice.', input: '', ph: '32 caratteri', ok: 'Avanti' }); if (!code) return; const sp = code.toLowerCase().replace(/[^a-f0-9]/g, ''); if (sp.length !== 32) { toast('Il codice deve avere 32 caratteri'); return; } const pw = await syAskPw(false); if (!pw) return; if (!(await syStart(sp, pw, true))) { save(); fillSync(); } }
+  else if (a === 'code') syShowCode();
+  else if (a === 'off') { if (await dialog({ title: 'Disattivare la sincronizzazione qui?', text: 'Le note restano su questo dispositivo e la copia online resta com’è. Per riattivare servirà di nuovo codice e password.', ok: 'Disattiva', danger: true }) !== '__ok') return; prefs().sync.on = false; SY.key = SY.tok = null; DB.put('syncKey', null); save(); fillSync(); }
+});
+function syShowCode() { const c = syc().space.match(/.{4}/g).join('-'); dialog({ title: 'Codice di sincronizzazione', text: `${c}\n\nSull’altro dispositivo: Impostazioni → Sincronizzazione → “Collega a uno spazio esistente”, poi questo codice e la stessa password. Il codice da solo non basta per leggere le note.`, ok: 'Copia il codice', noCancel: 1 }).then(r => { if (r) navigator.clipboard?.writeText(c).then(() => toast('Codice copiato'), () => {}); }); }
+$('#openSet').addEventListener('click', () => setTimeout(fillSync, 30));
+
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
     icon: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="15" rx="2"/><path d="M8 3h11a2 2 0 012 2v12"/></svg>' },
@@ -3011,7 +3137,7 @@ function render() { dropLeft(); document.body.dataset.sel = ui.sel.type; renderN
   if (!S.contacts) S.contacts = S.sample ? sampleContacts() : [];
   S.trash = (S.trash || []).filter(x => Date.now() - x.at < 30 * 864e5);
   S.days ||= {}; S.habits ||= [{ id: uid(), name: 'Movimento' }, { id: uid(), name: 'Lettura' }, { id: uid(), name: 'Dormito bene' }];
-  applyPrefs(); applyA11y(); AMB.vol = prefs().ambVol ?? .5; migrateV31();
+  applyPrefs(); applyA11y(); AMB.vol = prefs().ambVol ?? .5; migrateV31(); setTimeout(() => syncNow('open'), 1200);
   try { navigator.storage?.persist?.(); } catch (e) {}
   ui.sel = { type: 'home', id: null }; if (window.innerWidth <= 760) document.body.dataset.view = 'main';
   render();
