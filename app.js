@@ -190,7 +190,7 @@ function renderNav() {
   const on = (t, id) => ui.sel.type === t && (id == null || ui.sel.id === id) ? ' on' : '';
   const item = (t, id, icon, name, ct) => `<div class="ni${on(t, id)}" role="button" tabindex="0" data-t="${t}" data-id="${id || ''}">${icon}<span class="nm">${esc(name)}</span><span class="ct">${ct}</span>${id ? `<button class="ed" data-edit="${t}" data-id="${id}" aria-label="Modifica ${esc(name)}">${SV.more}</button>` : ''}</div>`;
   $('#nav').innerHTML =
-    `<div class="nh">Diario</div><div class="grp">${item('today', null, ICX.sun, 'Oggi', '')}${item('journal', null, ICX.cal, 'Diario', S.notes.filter(n => n.day).length)}${NAVX.diary()}</div>` +
+    `<div class="nh">Diario</div><div class="grp">${item('today', null, ICX.sun, 'Oggi', '')}${item('journal', null, ICX.cal, 'Diario', S.notes.filter(n => n.day).length)}${NAVX.diary(item)}</div>` +
     `<div class="grp gap">${item('all', null, IC.all, 'Tutte le note', S.notes.length)}</div>` +
     `<div class="nh">Rubrica</div><div class="grp">${item('contacts', null, IC.person, 'Contatti', S.contacts.length)}</div>` +
     `<div class="nh">Cartelle<button id="addFolder" aria-label="Nuova cartella" title="Nuova cartella">${SV.plus}</button></div>` +
@@ -444,7 +444,7 @@ function fillEditor(n) {
     else $('#edTitle').value = n.title;
   }
   refreshLinks(ed);
-  ['#edTitle', '#edBooks', '#edFolder', '#edBook', '#edLock'].forEach(x => $(x).hidden = c);
+  ['#edTitle', '#edBooks', '#edFolder', '#edBook', '#edLock'].forEach(x => $(x).hidden = c); if (c) $('#dayBar').hidden = true;
   $('#cHead').hidden = !c;
   ed.dataset.ph = c ? 'Scrivi qui tutto quello che sai su questa persona… # collega una nota, @ un altro contatto' : 'Inizia a scrivere… usa # per collegare una nota e @ per un contatto';
   $('#edFiles').innerHTML = filesHTML(n, true);
@@ -457,7 +457,8 @@ function fillEditor(n) {
   $('#edBook').innerHTML = `<option value="">Aggiungi a libro…</option>` + S.books.filter(b => !inB.includes(b)).map(b => `<option value="${b.id}">${esc(b.title)}</option>`).join('');
   $('#edBooks').innerHTML = inB.map(b => `<span>${SV.book}${esc(b.title)} · cap. ${b.chapters.indexOf(n.id) + 1}<button data-unbook="${b.id}" aria-label="Togli da ${esc(b.title)}">✕</button></span>`).join('');
   $('#edFiles').innerHTML = filesHTML(n, true);
-  $('#edBack span').textContent = ui.sel.type === 'book' ? 'Libro' : 'Note';
+  $('#dayBar').hidden = !meta.day; if (meta.day) $('#dayBar').innerHTML = dayBarHTML(meta.day);
+  $('#edBack span').textContent = ui.sel.type === 'book' ? 'Libro' : ui.sel.type === 'journal' ? 'Diario' : 'Note';
   $('#edBack').style.display = ui.sel.type === 'book' ? 'inline-block' : '';
 }
 function filesHTML(n, edit) {
@@ -844,6 +845,73 @@ $('#items').addEventListener('click', e => {
   Snd.play('move'); renderList(); $('#items .cal')?.classList.add(v < 0 ? 'in-l' : 'in-r');
 });
 $('#paneBack').addEventListener('click', () => go(PANES[ui.sel.type]?.direct ? 'side' : 'list'));
+
+/* ---------- UMORE E ABITUDINI ---------- */
+const MOODS = [{ l: 'Pessimo', c: '#7D6B91' }, { l: 'Giù', c: '#5B8DB8' }, { l: 'Così così', c: '#9A9590' }, { l: 'Bene', c: '#C9A35A' }, { l: 'Ottimo', c: '#D9773B' }];
+const face = i => `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="${MOODS[i].c}"/><circle cx="8.5" cy="10" r="1.3" fill="#fff"/><circle cx="15.5" cy="10" r="1.3" fill="#fff"/><path d="M7.5 ${16 - (i - 2) * 0.2}Q12 ${16 + (i - 2) * 2.2} 16.5 ${16 - (i - 2) * 0.2}" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`;
+ICX.chart = '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>';
+const dayInfo = (k, mk) => { S.days ||= {}; return S.days[k] || (mk ? (S.days[k] = {}) : {}); };
+function dayBarHTML(k) {
+  const d = dayInfo(k), hb = d.habits || {};
+  return `<div class="dbrow"><span class="dbl">Umore</span><div class="moods">${MOODS.map((m, i) => `<button class="mood${d.mood === i + 1 ? ' on' : ''}" data-mood="${i + 1}" aria-pressed="${d.mood === i + 1}" title="${m.l}" aria-label="Umore: ${m.l}">${face(i)}</button>`).join('')}</div>${d.mood ? `<span class="mlbl">${MOODS[d.mood - 1].l}</span>` : ''}</div>
+    <div class="dbrow"><span class="dbl">Abitudini</span><div class="habs">${(S.habits || []).map(h => `<button class="hab${hb[h.id] ? ' on' : ''}" data-hab="${h.id}" aria-pressed="${!!hb[h.id]}">${hb[h.id] ? '✓ ' : ''}${esc(h.name)}</button>`).join('')}<button class="hab add" data-hab="__manage" aria-label="Gestisci abitudini">${SV.plus}</button></div></div>`;
+}
+$('#dayBar').addEventListener('click', e => {
+  const k = note(ui.noteId)?.day; if (!k) return;
+  const m = e.target.closest('[data-mood]'), h = e.target.closest('[data-hab]'), d = dayInfo(k, true);
+  if (m) { const v = +m.dataset.mood; d.mood = d.mood === v ? undefined : v; Snd.play(d.mood ? 'link' : 'tap'); }
+  else if (h) { if (h.dataset.hab === '__manage') { ui.sel = { type: 'stats', id: null }; ui.noteId = null; render(); go('main'); return; }
+    d.habits ||= {}; d.habits[h.dataset.hab] = !d.habits[h.dataset.hab]; if (!d.habits[h.dataset.hab]) delete d.habits[h.dataset.hab]; Snd.play(d.habits[h.dataset.hab] ? 'done' : 'tap'); }
+  else return;
+  save(); $('#dayBar').innerHTML = dayBarHTML(k); $('#dayBar').querySelector(m ? '.mood.on' : `[data-hab="${h?.dataset.hab}"]`)?.classList.add('pop'); renderList();
+});
+const lastDays = n => Array.from({ length: n }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - (n - 1 - i)); return dkey(d); });
+function streak(hid) { let s = 0; const d = new Date(); if (!dayInfo(dkey(d)).habits?.[hid]) d.setDate(d.getDate() - 1); while (dayInfo(dkey(d)).habits?.[hid]) { s++; d.setDate(d.getDate() - 1); } return s; }
+function moodInsights(days) {
+  const out = [];
+  (S.habits || []).forEach(h => {
+    const w = [], wo = []; days.forEach(k => { const d = dayInfo(k); if (!d.mood) return; (d.habits?.[h.id] ? w : wo).push(d.mood); });
+    if (w.length >= 3 && wo.length >= 3) { const a = w.reduce((x, y) => x + y) / w.length, b = wo.reduce((x, y) => x + y) / wo.length; out.push({ h, a, b, diff: a - b }); }
+  });
+  return out.sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff)).slice(0, 4);
+}
+ui.statRange = 7;
+PANES.stats = {
+  title: () => 'Umore e abitudini', direct: true, newLabel: 'Nuova abitudine', onNew: () => addHabit(),
+  list() {
+    const t = dayInfo(dkey());
+    return `<div class="todaycard"><small>Oggi</small><div class="moods">${MOODS.map((m, i) => `<button class="mood${t.mood === i + 1 ? ' on' : ''}" data-smood="${i + 1}" aria-label="Umore di oggi: ${m.l}">${face(i)}</button>`).join('')}</div></div>
+      <h3 class="lsec">Serie in corso</h3>` + ((S.habits || []).map(h => `<div class="it hrow"><h3>${esc(h.name)}</h3><div class="sn">${streak(h.id)} giorni di fila</div></div>`).join('') || '<p class="hint left">Nessuna abitudine. Aggiungine una con il tasto in alto.</p>');
+  },
+  main(el) {
+    const N = ui.statRange, days = lastDays(N), prev = lastDays(N * 2).slice(0, N);
+    const avg = ks => { const v = ks.map(k => dayInfo(k).mood).filter(Boolean); return v.length ? v.reduce((a, b) => a + b) / v.length : null; };
+    const a = avg(days), pa = avg(prev), ins = moodInsights(lastDays(90));
+    el.innerHTML = `<div class="mhead"><div><small>Statistiche</small><h2>Umore e abitudini</h2></div><div class="seg2" role="radiogroup">${[[7, 'Settimana'], [30, 'Mese']].map(([v, l]) => `<button data-range="${v}" aria-checked="${N === v}" role="radio">${l}</button>`).join('')}</div></div>
+      <div class="stgrid"><div class="stcard"><small>Umore medio</small><b>${a ? a.toFixed(1).replace('.', ',') : '–'}</b><span>${a ? MOODS[Math.round(a) - 1].l : 'Nessun dato'}${a && pa ? ` · ${a >= pa ? '▲' : '▼'} ${Math.abs(a - pa).toFixed(1).replace('.', ',')} rispetto a prima` : ''}</span></div>
+      <div class="stcard"><small>Giorni scritti</small><b>${days.filter(k => S.notes.some(n => n.day === k)).length}<i>/${N}</i></b><span>pagine di diario</span></div></div>
+      <h3 class="mlab">Umore giorno per giorno</h3>
+      <div class="mbars${N > 7 ? ' month' : ''}">${days.map((k, i) => { const m = dayInfo(k).mood, d = kdate(k); return `<div class="mb" title="${dayTitle(k)}${m ? ': ' + MOODS[m - 1].l : ''}"><span style="height:${m ? m * 20 : 4}%;${m ? `background:${MOODS[m - 1].c}` : ''};animation-delay:${i * 18}ms"></span><small>${N > 7 ? (d.getDate() % 5 === 1 || N <= 7 ? d.getDate() : '') : 'LMMGVSD'[(d.getDay() + 6) % 7]}</small></div>`; }).join('')}</div>
+      <h3 class="mlab">Abitudini</h3>
+      <div class="chs">${(S.habits || []).map(h => { const c = days.filter(k => dayInfo(k).habits?.[h.id]).length; return `<div class="ch hb"><span class="cht">${esc(h.name)}<small>${c} su ${N} giorni · serie ${streak(h.id)}</small></span><div class="hbar"><span style="width:${c / N * 100}%"></span></div><button class="mv" data-hedit="${h.id}" aria-label="Modifica ${esc(h.name)}">${SV.more}</button></div>`; }).join('') || '<p class="hint left">Nessuna abitudine.</p>'}</div>
+      <button class="pill" data-hadd style="margin-top:10px">+ Aggiungi abitudine</button>
+      <h3 class="mlab">Cosa noto</h3>
+      ${ins.length ? `<div class="insights">${ins.map(x => `<p>Nei giorni con <b>${esc(x.h.name)}</b> il tuo umore medio è <b>${x.a.toFixed(1).replace('.', ',')}</b>, contro <b>${x.b.toFixed(1).replace('.', ',')}</b> nei giorni senza.</p>`).join('')}</div>` : '<p class="mnote">Segna umore e abitudini per qualche giorno: qui troverai i legami tra le due cose.</p>'}`;
+  },
+};
+async function addHabit() { const n = await dialog({ title: 'Nuova abitudine', input: '', ph: 'Es. Sport, Lettura, Acqua', ok: 'Aggiungi' }); if (!n) return; (S.habits ||= []).push({ id: uid(), name: n.trim() }); Snd.play('create'); save(); render(); }
+$('#paneBody').addEventListener('click', async e => {
+  if (ui.sel.type !== 'stats') return;
+  const r = e.target.closest('[data-range]'); if (r) { ui.statRange = +r.dataset.range; Snd.play('tap'); renderMain(); return; }
+  if (e.target.closest('[data-hadd]')) return addHabit();
+  const he = e.target.closest('[data-hedit]'); if (!he) return; const h = S.habits.find(x => x.id === he.dataset.hedit);
+  const v = await dialog({ title: 'Abitudine', input: h.name, ok: 'Salva', del: 'Elimina abitudine' });
+  if (v === '__del') { if (await dialog({ title: 'Eliminare l’abitudine?', text: 'Si cancella anche lo storico delle spunte.', ok: 'Elimina', danger: true }) !== '__ok') return; S.habits = S.habits.filter(x => x !== h); Object.values(S.days || {}).forEach(d => delete d.habits?.[h.id]); Snd.play('del'); }
+  else if (v) h.name = v.trim(); else return;
+  save(); render();
+});
+$('#items').addEventListener('click', e => { const m = e.target.closest('[data-smood]'); if (!m) return; const d = dayInfo(dkey(), true), v = +m.dataset.smood; d.mood = d.mood === v ? undefined : v; Snd.play('link'); save(); render(); });
+NAVX.diary = item => item('stats', null, ICX.chart, 'Umore e abitudini', '');
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
@@ -1259,6 +1327,7 @@ function render() { renderNav(); renderList(); renderMain(); }
   S = (await DB.get('state')) || sample();
   if (!S.notes) S = sample();
   if (!S.contacts) S.contacts = S.sample ? sampleContacts() : [];
+  S.days ||= {}; S.habits ||= [{ id: uid(), name: 'Movimento' }, { id: uid(), name: 'Lettura' }, { id: uid(), name: 'Dormito bene' }];
   applyPrefs();
   try { navigator.storage?.persist?.(); } catch (e) {}
   const first = visibleNotes()[0];

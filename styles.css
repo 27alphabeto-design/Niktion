@@ -551,3 +551,44 @@ mark.hit{background:var(--mark);border-radius:4px;padding:0 2px;animation:hit 1.
 .ptitle{flex:1;text-align:center;font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pane{height:100%;display:flex;flex-direction:column}
 .book.pane>*{max-width:760px}
+
+/* ===== Umore e abitudini ===== */
+.daybar{background:var(--bg-2);border-radius:16px;padding:10px 12px;margin:4px 0 18px;display:grid;gap:8px;max-width:740px;font-family:var(--sf)}
+.dbrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dbl{font-size:13px;font-weight:600;color:var(--label-2);width:72px;flex:none}
+.moods{display:flex;gap:4px}
+.mood{border:0;background:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;opacity:.45;transition:opacity .2s,transform .3s var(--bounce)}
+.mood svg{width:30px;height:30px}
+.mood.on{opacity:1;transform:scale(1.18)}
+.mood:hover{opacity:.85}
+.mlbl{font-size:13px;color:var(--label-2)}
+.habs{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.hab{border:0;border-radius:999px;background:var(--cell-2);box-shadow:0 0 0 1px var(--sep);padding:0 12px;min-height:34px;font-size:14px;font-weight:500}
+.hab.on{background:var(--tint-fill);color:#fff;box-shadow:none}
+.hab.add{width:34px;padding:0;display:grid;place-items:center;color:var(--tint)}
+.hab.add svg{width:16px;height:16px}
+.todaycard{background:var(--bg-2);border-radius:16px;padding:12px;margin:8px 0;text-align:center}
+.todaycard small{display:block;font-weight:600;color:var(--label-2);margin-bottom:6px}
+.todaycard .moods{justify-content:center}
+.hrow{pointer-events:none}
+.seg2{display:flex;background:var(--fill);border-radius:9px;padding:2px;gap:2px}
+.seg2 button{border:0;background:none;border-radius:7px;min-height:32px;padding:0 14px;font-size:13px;font-weight:500}
+.seg2 button[aria-checked=true]{background:var(--cell-2);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:600}
+.stgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;font-family:var(--sf)}
+.stcard{background:var(--bg-2);border-radius:16px;padding:14px 16px;display:grid;gap:2px}
+.stcard small{font-size:13px;color:var(--label-2);font-weight:600}
+.stcard b{font-size:34px;color:var(--tint);line-height:1.1}
+.stcard b i{font-size:17px;font-style:normal;color:var(--label-2)}
+.stcard span{font-size:13px;color:var(--label-2)}
+.mbars{display:flex;align-items:flex-end;gap:6px;height:150px;background:var(--bg-2);border-radius:16px;padding:14px 12px 6px;font-family:var(--sf)}
+.mbars.month{gap:2px}
+.mb{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0}
+.mb span{width:100%;max-width:34px;border-radius:6px 6px 3px 3px;background:var(--fill);animation:grow .6s var(--spring) both;transform-origin:bottom}
+.mb small{font-size:10px;color:var(--label-2);height:12px}
+@keyframes grow{from{transform:scaleY(0)}}
+.ch.hb{padding:8px 6px 8px 12px;flex-wrap:wrap}
+.ch.hb .cht small{display:block;font-size:12px;color:var(--label-2);font-weight:400}
+.hbar{flex:1 1 120px;height:8px;border-radius:4px;background:var(--fill);overflow:hidden}
+.hbar span{display:block;height:100%;background:var(--tint-fill);border-radius:4px;transition:width .6s var(--spring)}
+.insights{display:grid;gap:8px}
+.insights p{margin:0;background:var(--bg-2);border-radius:14px;padding:12px 14px;font:15px/1.5 var(--sf)}
