@@ -1001,3 +1001,13 @@ body.zen #main{grid-column:1/-1;display:flex!important}
 body.zen .content{max-width:680px;margin-inline:auto}
 body.zen #tb{opacity:.2;transition:opacity var(--d3)}
 body.zen #tb:hover,body.zen #tb:focus-within{opacity:1}
+
+/* ===== Accessibilità ===== */
+html.rm *,html.rm *::before,html.rm *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+html.rm #splash{display:none}
+html.big body{font-size:19px}
+html.big .content{font-size:1.12em}
+html.big .it h3{font-size:18px}html.big .it .sn{font-size:16px}
+html.big .ni{font-size:17px;min-height:40px}
+@media (forced-colors:active){.ni.on,.pill.solid,a.ts{border:1px solid CanvasText}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}

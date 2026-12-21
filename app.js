@@ -1675,7 +1675,7 @@ MORE_ACT.exp = async n => { const how = await sheet('Esporta la nota', [{ id: 'p
 $('#items').addEventListener('click', e => { if (e.target.closest('[data-exp=diary]')) exportDiary(); });
 
 /* ---------- SISTEMA DI MOVIMENTO ---------- */
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('rm');
 function withVT(fn, origin) {
   if (!document.startViewTransition || reduced()) return fn();
   const r = origin?.getBoundingClientRect?.(), de = document.documentElement;
@@ -2363,7 +2363,26 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 function showKeys() { sheet('Scorciatoie da tastiera', [{ id: '', label: (isMac ? '⌘' : 'Ctrl') + ' K', sub: 'Cerca e comandi' }, { id: '', label: (isMac ? '⌘' : 'Ctrl') + ' J', sub: 'Magie della nota' }, ...KEYS.map(([c, l]) => ({ id: '', label: (isMac ? '⌘⌥ ' : 'Ctrl Alt ') + c.slice(3), sub: l })), { id: '', label: 'Esc', sub: 'Chiude pannelli e la scrittura concentrata' }]); }
 CMDS.push({ id: 'zen', l: 'Scrittura concentrata', k: 'zen focus distrazioni', run: () => cur() ? zen(true) : toast('Apri prima una nota') }, { id: 'imd', l: 'Importa file Markdown', k: 'importa md testo', run: () => mdIn.click() }, { id: 'keys', l: 'Scorciatoie da tastiera', k: 'tasti shortcut', run: showKeys }, { id: 'writing', l: 'Statistiche di scrittura', k: 'parole obiettivo', run: () => navTo('writing') }, { id: 'graph', l: 'Mappa dei collegamenti', k: 'grafo link', run: () => navTo('graph') }, { id: 'arch', l: 'Archivio', k: 'archiviate', run: () => navTo('archive') }, { id: 'filt', l: 'Aiuto sui filtri di ricerca', k: 'tag: cartella: prima: dopo: tipo:', run: () => dialog({ title: 'Filtri di ricerca', text: 'Scrivili nella ricerca, anche insieme a parole:\n\ntag:idee\ncartella:università\ndopo:2026-11-01  ·  prima:15/12/2026\ntipo:diario · foto · video · pdf · todo · memo · fissate · allegati · archivio\n\nEsempio: tipo:foto dopo:2026-12 mare', ok: 'Ho capito', noCancel: 1 }) });
 /* promemoria di backup (solo un avviso, nessun invio) */
-setTimeout(() => { const p = prefs(), n = S.notes.filter(x => !x.sample).length; if (n >= 3 && (!p.lastBackup || Date.now() - p.lastBackup > 14 * DAY) && sessionStorage.getItem('nkBk') !== '1') { try { sessionStorage.setItem('nkBk', '1'); } catch (e) {} toast(p.lastBackup ? 'Ultimo backup più di due settimane fa' : 'Non hai ancora fatto un backup', { l: 'Esporta', run: () => $('#bkExport').click() }); } }, 4000);
+setTimeout(function bkNag() { if (!$('#toast').hidden) return setTimeout(bkNag, 7000); const p = prefs(), n = S.notes.length; if (!S.sample && n >= 3 && (!p.lastBackup || Date.now() - p.lastBackup > 14 * DAY) && sessionStorage.getItem('nkBk') !== '1') { try { sessionStorage.setItem('nkBk', '1'); } catch (e) {} toast(p.lastBackup ? 'Ultimo backup più di due settimane fa' : 'Non hai ancora fatto un backup', { l: 'Esporta', run: () => $('#bkExport').click() }); } }, 4000);
+
+/* =====================================================================
+   ACCESSIBILITÀ — focus nelle finestre, movimento ridotto, testo grande
+   ===================================================================== */
+(() => {
+  const MODALS = ['#dlg', '#sheet', '#cmdk', '#lightbox', '#magicPanel'], back = new Map();
+  const foc = el => [...el.querySelectorAll('button:not([disabled]),input:not([type=hidden]):not([disabled]),select,textarea,a[href],[tabindex]:not([tabindex="-1"]),[contenteditable=true]')].filter(x => x.offsetParent || x === document.activeElement);
+  const top = () => MODALS.map(s => $(s)).filter(el => el && !el.hidden).pop();
+  new MutationObserver(ms => ms.forEach(m => { const el = m.target;
+    if (!el.hidden && !back.has(el)) { back.set(el, document.activeElement); el.setAttribute('aria-modal', el.id === 'magicPanel' ? 'false' : 'true'); setTimeout(() => { if (!el.contains(document.activeElement)) (foc(el).find(x => x.matches('input,textarea,select')) || foc(el)[0])?.focus?.({ preventScroll: true }); }, 60); }
+    else if (el.hidden && back.has(el)) { const b = back.get(el); back.delete(el); if (b?.isConnected && !top()) b.focus?.({ preventScroll: true }); }
+  })).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  document.addEventListener('keydown', e => { if (e.key !== 'Tab') return; const el = top(); if (!el || el.id === 'magicPanel') return; const f = foc(el); if (!f.length) return;
+    if (!el.contains(document.activeElement)) { e.preventDefault(); f[0].focus(); return; }
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); } });
+})();
+function applyA11y() { const p = prefs(); document.documentElement.classList.toggle('rm', !!p.motion); document.documentElement.classList.toggle('big', !!p.big); const m = $('#setMotion'), b = $('#setBig'); if (m) m.checked = !!p.motion; if (b) b.checked = !!p.big; }
+$('#setMotion').addEventListener('change', e => { prefs().motion = e.target.checked || undefined; save(); applyA11y(); Snd.play('tap'); });
+$('#setBig').addEventListener('change', e => { prefs().big = e.target.checked || undefined; save(); applyA11y(); Snd.play('tap'); });
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
@@ -2786,7 +2805,7 @@ function render() { document.body.dataset.sel = ui.sel.type; renderNav(); render
   if (!S.contacts) S.contacts = S.sample ? sampleContacts() : [];
   S.trash = (S.trash || []).filter(x => Date.now() - x.at < 30 * 864e5);
   S.days ||= {}; S.habits ||= [{ id: uid(), name: 'Movimento' }, { id: uid(), name: 'Lettura' }, { id: uid(), name: 'Dormito bene' }];
-  applyPrefs(); AMB.vol = prefs().ambVol ?? .5;
+  applyPrefs(); applyA11y(); AMB.vol = prefs().ambVol ?? .5;
   try { navigator.storage?.persist?.(); } catch (e) {}
   ui.sel = { type: 'home', id: null }; if (window.innerWidth <= 760) document.body.dataset.view = 'main';
   render();

@@ -60,3 +60,10 @@ Legenda: U = utilità, C = complessità (1 bassa – 3 alta). ✅ in questa vers
 ## Ordine di sviluppo
 
 A Fondamenta (suoni v2, sistema di movimento, palette ⌘K) → B Home → C Magie → D Multimedia → E Esperienza sensoriale (ambienti, timer, transizioni) → F Funzioni scelte (5, 10–23, 25–28) → G Rifinitura (accessibilità, prestazioni, documentazione).
+
+
+## Stato al 21 dicembre 2026
+
+Fasi A–G completate. Implementate in più rispetto alla tabella: timer di concentrazione, ambienti sonori, mappa dei collegamenti, statistiche di scrittura con obiettivo, filtri di ricerca, archivio, scorciatoie ⌘⌥, “Riduci il movimento” e “Testo più grande”.
+
+Test: `.dev/tests/*.js` con `python3 .dev/test.py <file>` (Chromium headless, viewport Mac 1300×860 e iPhone 390×844, zero errori in console richiesti). Non testati in automatico: riproduzione reale di YouTube (rete bloccata nel test: verificati solo blocco, lettore, iframe e schermo diviso), audio udibile, fotocamera, Safari iOS reale.

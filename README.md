@@ -55,6 +55,24 @@ I convertitori in `vendor/` sono pdf.js (Mozilla, licenza Apache 2.0) e mammoth.
 
 Tutti i dati restano sul dispositivo. Usa Impostazioni › Esporta backup per conservarli o spostarli.
 
+## Niktion v3
+
+- **Home**: saluto, data, giorno dell'anno, frase del giorno e widget a scelta (cattura veloce, oggi, agenda, da fare, recenti, fissate, letture, progetti, idea, da riscoprire, spunto, spese, meteo facoltativo, concentrazione). “Personalizza” per spostarli, ridimensionarli, colorarli, nasconderli e salvare più configurazioni.
+- **Cerca e comandi**: ⌘K. Filtri nella ricerca: `tag:`, `cartella:`, `dopo:`, `prima:`, `tipo:` (diario, foto, video, pdf, todo, memo, fissate, allegati, archivio).
+- **Magie**: ⌘J o il pulsante ✦ nella barra. 45 strumenti per note, studio, diario, contatti, idee creative; 31 funzionano senza AI. Ogni risultato si può inserire, sostituire, copiare o annullare. Nelle note segrete l'AI è spenta.
+- **Multimedia**: “/video” inserisce un video YouTube con il lettore ufficiale; il lettore si sposta, si ridimensiona e si affianca agli appunti (schermo diviso). Il pulsante orologio inserisce il minuto attuale come link. PDF nel visore, foto a schermo intero con scorrimento, galleria “Multimedia”, “/foto” dalla fotocamera.
+- **Suoni**: volume generale e per categoria, profili Legno, Vetro, Minimal. Ambienti (pioggia, camino, biblioteca, mare, rumore bianco, rosa, marrone) generati sul dispositivo, senza file e senza rete.
+- **Concentrazione**: timer 25/5, 50/10, 15/3 con minuti salvati nel giorno.
+- **Scrittura**: parole scritte oggi, obiettivo giornaliero, mappa dell'anno; scrittura concentrata (⌘⌥F, Esc per uscire); mappa dei collegamenti tra le note; archivio; duplica; importa Markdown; modelli “Lezione” e database “Shooting”.
+- **Accessibilità**: il focus resta nelle finestre aperte e torna dove eri alla chiusura; “Riduci il movimento” e “Testo più grande” in Impostazioni.
+- **Scorciatoie** (⌘/ per l'elenco): ⌘⌥N nuova nota, ⌘⌥T oggi, ⌘⌥H Home, ⌘⌥A archivia, ⌘⌥D duplica, ⌘⌥P timer, ⌘⌥S cerca.
+
+### Limiti noti
+- YouTube: si usa solo il lettore incorporato ufficiale (youtube-nocookie). Niente download, niente blocco della pubblicità, niente riproduzione in background. Su iPhone il video si ferma quando l'app va in secondo piano; il picture-in-picture dipende da YouTube e da iOS. Alcuni video non permettono l'incorporamento. La ricerca dentro l'app richiederebbe una chiave API di Google: si incolla il link.
+- Suoni e ambienti su iPhone si fermano in secondo piano e rispettano l'interruttore silenzioso.
+- Meteo: facoltativo; chiede la posizione e interroga Open-Meteo solo se lo attivi.
+- Widget nella schermata Home di iOS, condivisione da altre app, OCR e sincronizzazione non sono possibili o sono esclusi (vedi docs/ROADMAP.md).
+
 ## Backup
 
 Impostazioni (ingranaggio) → *Esporta backup* salva un file con note, libri, contatti e allegati. *Importa backup* lo ripristina, unendolo o sostituendo tutto.
