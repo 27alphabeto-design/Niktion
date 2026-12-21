@@ -196,6 +196,8 @@ function renderNav() {
     `<div class="nh">Cartelle<button id="addFolder" aria-label="Nuova cartella" title="Nuova cartella">${SV.plus}</button></div>` +
     (S.folders.length ? `<div class="grp">${S.folders.map(f => item('folder', f.id, IC.folder, f.name, S.notes.filter(n => n.folderId === f.id).length)).join('')}</div>` : '<p class="sidehint">Nessuna cartella</p>') +
     (allTags().length ? `<div class="nh">Tag</div><div class="grp">${allTags().map(([t, c]) => item('tag', esc(t), ICX.tag, t, c)).join('')}</div>` : '') +
+    `<div class="nh">Database<button id="addDb" aria-label="Nuovo database" title="Nuovo database">${SV.plus}</button></div>` +
+    ((S.dbs || []).length ? `<div class="grp">${S.dbs.map(d => item('db', d.id, ICX.db, d.name, d.rows.length)).join('')}</div>` : '<p class="sidehint">Tabelle per progetti, letture, spese…</p>') +
     `<div class="nh">Libri<button id="addBook" aria-label="Nuovo libro" title="Nuovo libro">${SV.plus}</button></div>` +
     (S.books.length ? `<div class="grp">${S.books.map(b => item('book', b.id, IC.book, b.title, b.chapters.length)).join('')}</div>` : '<p class="sidehint">Un libro unisce più note in un unico testo a capitoli.</p>') + NAVX.end(item);
   renderNav.item = item;
@@ -203,8 +205,9 @@ function renderNav() {
 $('#nav').addEventListener('click', async e => {
   if (e.target.closest('#addFolder')) return newFolder();
   if (e.target.closest('#addBook')) return newBook();
+  if (e.target.closest('#addDb')) return addDb();
   const ed = e.target.closest('[data-edit]');
-  if (ed) { e.stopPropagation(); return ed.dataset.edit === 'folder' ? editFolder(ed.dataset.id) : ed.dataset.edit === 'tag' ? editTag(ed.dataset.id) : editBook(ed.dataset.id); }
+  if (ed) { e.stopPropagation(); return ed.dataset.edit === 'folder' ? editFolder(ed.dataset.id) : ed.dataset.edit === 'tag' ? editTag(ed.dataset.id) : ed.dataset.edit === 'db' ? editDb(ed.dataset.id) : editBook(ed.dataset.id); }
   const it = e.target.closest('.ni'); if (!it) return;
   if (it.dataset.t === 'today') { openDay(dkey()); Snd.play('open'); return; }
   ui.sel = { type: it.dataset.t, id: it.dataset.id || null };
@@ -467,8 +470,8 @@ function fillEditor(n) {
   const ks = kids(meta.id); $('#edKids').innerHTML = (ks.length ? `<h3>Sotto-pagine</h3>` + ks.map(k => `<button data-kid="${k.id}">${SV.doc}${esc(titleOf(k))}</button>`).join('') : '') + `<button class="addkid" data-kid="__new">${SV.plus}Nuova sotto-pagina</button>`;
   $('#tplStrip').hidden = !!strip(n.html) || /<img|<audio/.test(n.html || ''); if (!$('#tplStrip').hidden) $('#tplStrip').innerHTML = '<span>Parti da un modello</span>' + allTpl().slice(0, 4).map(t => `<button class="pill" data-tpl="${t.id}">${esc(t.name)}</button>`).join('') + '<button class="pill" data-tpl="__more">Altri…</button>';
   $('#dayBar').hidden = !meta.day; if (meta.day) $('#dayBar').innerHTML = dayBarHTML(meta.day);
-  $('#edBack span').textContent = ui.sel.type === 'book' ? 'Libro' : ui.sel.type === 'journal' ? 'Diario' : 'Note';
-  $('#edBack').style.display = ui.sel.type === 'book' ? 'inline-block' : '';
+  $('#edBack span').textContent = ui.sel.type === 'db' ? (curDb()?.name || 'Database') : ui.sel.type === 'book' ? 'Libro' : ui.sel.type === 'journal' ? 'Diario' : 'Note';
+  $('#edBack').style.display = ui.sel.type === 'book' || PANES[ui.sel.type]?.main ? 'inline-flex' : '';
 }
 function filesHTML(n, edit) {
   return n.files.map(f => `<div class="file"><span class="fi">${esc((f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span><a href="#" data-fopen="${n.id}|${f.id}">${esc(f.name)}</a><small>${size(f.size)}</small>${edit ? `<button data-fdel="${f.id}" aria-label="Rimuovi file">×</button>` : ''}</div>`).join('');
@@ -584,7 +587,8 @@ $('#edTitle').addEventListener('keydown', e => { if (e.key === 'Enter') { e.prev
 $('#edFolder').addEventListener('change', e => { note(ui.noteId).folderId = e.target.value || null; touch(); renderNav(); });
 $('#edBook').addEventListener('change', e => { if (!e.target.value) return; book(e.target.value).chapters.push(ui.noteId); touch(); renderNav(); fillEditor(note(ui.noteId)); });
 $('#edBooks').addEventListener('click', e => { const b = e.target.closest('[data-unbook]'); if (!b) return; const bk = book(b.dataset.unbook); bk.chapters = bk.chapters.filter(id => id !== ui.noteId); touch(); renderNav(); fillEditor(note(ui.noteId)); });
-$('#edBack').addEventListener('click', () => { if (ui.sel.type === 'book' && !isC(cur())) { ui.noteId = null; render(); go('main'); } else go('list'); });
+$('#edBack').addEventListener('click', () => {
+  if (PANES[ui.sel.type]?.main && !isC(cur())) { ui.noteId = null; render(); go('main'); return; } if (ui.sel.type === 'book' && !isC(cur())) { ui.noteId = null; render(); go('main'); } else go('list'); });
 $('#edDel').addEventListener('click', async () => {
   if (isC(cur())) {
     if (await dialog({ title: 'Eliminare il contatto?', text: 'Andrà in Eliminati: potrai recuperarlo per 30 giorni.', ok: 'Elimina', danger: true }) !== '__ok') return;
@@ -1169,6 +1173,161 @@ bh.addEventListener('pointerup', async () => {
   else { const n = document.createElement(r); n.innerHTML = b.innerHTML.replace(/<\/?(h1|h2|p)>/g, ''); b.replaceWith(n); }
   if (r !== 'del') Snd.play('move'); ed.dispatchEvent(new Event('input'));
 });
+
+/* ---------- DATABASE ---------- */
+ICX.db = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/></svg>';
+const SCOL = ['#8E8E93', '#C9A35A', '#5B8DB8', '#2F8F4E', '#D9773B', '#7D6B91', '#A63A2B'];
+const st = (...v) => v.map((x, i) => ({ v: x, c: SCOL[(i + 1) % SCOL.length] }));
+const DB_TPL = [
+  { id: 'empty', name: 'Vuoto', props: [['Nome', 'title'], ['Note', 'text']] },
+  { id: 'proj', name: 'Progetti', props: [['Nome', 'title'], ['Stato', 'status', st('Da fare', 'In corso', 'Fatto')], ['Scadenza', 'date'], ['Priorità', 'status', st('Bassa', 'Media', 'Alta')], ['Tag', 'tags']] },
+  { id: 'colla', name: 'Collaborazioni', props: [['Nome', 'title'], ['Contatto', 'contact'], ['Data', 'date'], ['Stato', 'status', st('Proposta', 'Confermata', 'Consegnata', 'Pagata')], ['Compenso', 'number', null, '€'], ['Luogo', 'text']] },
+  { id: 'read', name: 'Letture', props: [['Titolo', 'title'], ['Autore', 'text'], ['Stato', 'status', st('Da leggere', 'In lettura', 'Letto')], ['Voto', 'number', null, '/10'], ['Finito il', 'date']] },
+  { id: 'habit', name: 'Abitudini', props: [['Abitudine', 'title'], ['Frequenza', 'status', st('Ogni giorno', 'Più volte a settimana', 'Settimanale')], ['Iniziata', 'date'], ['Attiva', 'check']] },
+  { id: 'spese', name: 'Spese', props: [['Voce', 'title'], ['Importo', 'number', null, '€'], ['Data', 'date'], ['Categoria', 'status', st('Casa', 'Cibo', 'Trasporti', 'Svago', 'Lavoro', 'Altro')], ['Pagato', 'check']] },
+];
+const PTYPES = [['text', 'Testo'], ['date', 'Data'], ['status', 'Stato'], ['tags', 'Tag'], ['number', 'Numero'], ['contact', 'Contatto'], ['check', 'Casella']];
+const dbOf = id => (S.dbs || []).find(d => d.id === id);
+const curDb = () => dbOf(ui.sel.id);
+const titleProp = d => d.props.find(p => p.type === 'title');
+const rowTitle = (d, r) => r.c[titleProp(d).id] || 'Senza titolo';
+function fmtVal(p, v) {
+  if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '';
+  if (p.type === 'date') return kdate(v).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (p.type === 'number') return (+v).toLocaleString('it-IT') + (p.unit ? (p.unit === '€' ? ' €' : p.unit) : '');
+  if (p.type === 'check') return v ? '✓' : '';
+  if (p.type === 'contact') return contact(v) ? cName(contact(v)) : '';
+  if (p.type === 'tags') return v.join(', ');
+  return String(v);
+}
+function cellHTML(p, v) {
+  if (p.type === 'status' && v) { const o = (p.opts || []).find(x => x.v === v); return `<span class="stp" style="--c:${o?.c || '#8E8E93'}">${esc(v)}</span>`; }
+  if (p.type === 'tags' && v?.length) return v.map(t => `<span class="tgp">${esc(t)}</span>`).join(' ');
+  if (p.type === 'contact' && contact(v)) return `<span class="ctp"><span class="avatar sm">${esc(initials(contact(v)))}</span>${esc(cName(contact(v)))}</span>`;
+  if (p.type === 'check') return v ? '<span class="ckp">✓</span>' : '<span class="ckp off"></span>';
+  return esc(fmtVal(p, v));
+}
+async function addDb() {
+  const t = await sheet('Nuovo database', DB_TPL.map(x => ({ id: x.id, label: x.name, sub: x.props.slice(1).map(p => p[0]).join(' · ') })));
+  if (!t) return; const tp = DB_TPL.find(x => x.id === t);
+  const name = await dialog({ title: 'Nome del database', input: tp.id === 'empty' ? '' : tp.name, ph: 'Es. Progetti', ok: 'Crea' }); if (!name) return;
+  const d = { id: uid(), name: name.trim(), view: 'table', created: Date.now(), props: tp.props.map(([n, type, opts, unit]) => ({ id: uid(), name: n, type, ...(opts ? { opts: opts.map(o => ({ ...o })) } : {}), ...(unit ? { unit } : {}) })), rows: [] };
+  (S.dbs ||= []).push(d); ui.sel = { type: 'db', id: d.id }; ui.noteId = null; Snd.play('create'); save(); render(); go(window.innerWidth <= 760 ? 'main' : 'list');
+}
+async function editDb(id) {
+  const d = dbOf(id), r = await dialog({ title: 'Database', input: d.name, ok: 'Salva', del: 'Elimina database' });
+  if (r === '__del') { if (await dialog({ title: 'Eliminare il database?', text: `${d.rows.length} righe verranno eliminate. Le pagine collegate restano tra le note.`, ok: 'Elimina', danger: true }) !== '__ok') return; S.dbs = S.dbs.filter(x => x !== d); if (ui.sel.id === id) ui.sel = { type: 'all' }; Snd.play('del'); }
+  else if (r) d.name = r.trim(); else return;
+  save(); render();
+}
+function newRow(d, preset = {}) { const r = { id: uid(), c: { ...preset }, created: Date.now() }; d.rows.push(r); save(); Snd.play('create'); openRow(d, r, true); }
+ui.dbMonth = dkey().slice(0, 7);
+const VIEWS = [['table', 'Tabella'], ['kanban', 'Kanban'], ['calendar', 'Calendario'], ['gallery', 'Galleria']];
+PANES.db = {
+  title: () => curDb()?.name || 'Database', direct: true, newLabel: 'Nuova riga', onNew: () => newRow(curDb()),
+  count: () => { const n = curDb()?.rows.length || 0; return `${n} ${n === 1 ? 'riga' : 'righe'}`; },
+  list() { const d = curDb(); if (!d) return ''; return d.rows.map(r => `<button class="it" data-row="${r.id}"><h3>${esc(rowTitle(d, r))}</h3><div class="sn">${d.props.filter(p => p.type !== 'title' && fmtVal(p, r.c[p.id])).slice(0, 3).map(p => esc(fmtVal(p, r.c[p.id]))).join(' · ') || '&nbsp;'}</div></button>`).join('') || '<p class="hint">Nessuna riga. Premi il tasto in alto per aggiungerne una.</p>'; },
+  main(el) {
+    const d = curDb(); if (!d) return;
+    $('#paneTools').innerHTML = `<button class="pill" data-dba="props">Proprietà</button><button class="pill solid" data-dba="new">+ Riga</button>`;
+    el.innerHTML = `<div class="mhead"><div><small>Database</small><h2>${esc(d.name)}</h2></div><div class="seg2" role="radiogroup">${VIEWS.map(([v, l]) => `<button data-dbv="${v}" role="radio" aria-checked="${d.view === v}">${l}</button>`).join('')}</div></div><div class="dbview v-${d.view}">${DBV[d.view](d)}</div>`;
+  },
+};
+const statusProp = d => d.props.find(p => p.type === 'status');
+const dateProp = d => d.props.find(p => p.type === 'date');
+const DBV = {
+  table(d) {
+    const nums = d.props.filter(p => p.type === 'number');
+    return `<div class="dbscroll"><table class="dbt"><thead><tr>${d.props.map(p => `<th data-prop="${p.id}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>` +
+      d.rows.map(r => `<tr data-row="${r.id}">${d.props.map(p => `<td class="t-${p.type}">${cellHTML(p, r.c[p.id]) || (p.type === 'title' ? '<i>Senza titolo</i>' : '')}</td>`).join('')}</tr>`).join('') +
+      `<tr class="addr"><td colspan="${d.props.length}"><button data-dba="new">${SV.plus}Nuova riga</button></td></tr></tbody>` +
+      (nums.length && d.rows.length ? `<tfoot><tr>${d.props.map(p => p.type === 'number' ? `<td>Totale <b>${fmtVal(p, d.rows.reduce((a, r) => a + (+r.c[p.id] || 0), 0))}</b></td>` : '<td></td>').join('')}</tr></tfoot>` : '') + '</table></div>';
+  },
+  kanban(d) {
+    const sp = statusProp(d); if (!sp) return '<div class="mempty">Per la vista Kanban serve una proprietà di tipo Stato. Aggiungila da “Proprietà”.</div>';
+    const cols = [...(sp.opts || []).map(o => [o.v, o.c]), ['', '#8E8E93']];
+    return `<div class="kan">${cols.map(([v, c]) => { const rs = d.rows.filter(r => (r.c[sp.id] || '') === v); if (!v && !rs.length) return '';
+      return `<div class="kcol" data-kcol="${esc(v)}"><div class="kh"><span class="stp" style="--c:${c}">${esc(v || 'Senza stato')}</span><small>${rs.length}</small></div>${rs.map(r => `<div class="kcard" draggable="true" data-row="${r.id}"><b>${esc(rowTitle(d, r))}</b>${d.props.filter(p => p !== sp && p.type !== 'title' && fmtVal(p, r.c[p.id])).slice(0, 2).map(p => `<small>${cellHTML(p, r.c[p.id])}</small>`).join('')}</div>`).join('')}<button class="kadd" data-kadd="${esc(v)}">${SV.plus}Aggiungi</button></div>`; }).join('')}</div>`;
+  },
+  calendar(d) {
+    const dp = dateProp(d); if (!dp) return '<div class="mempty">Per il calendario serve una proprietà di tipo Data. Aggiungila da “Proprietà”.</div>';
+    const [y, m] = ui.dbMonth.split('-').map(Number), first = new Date(y, m - 1, 1), off = (first.getDay() + 6) % 7, n = new Date(y, m, 0).getDate(), t = dkey();
+    let c = '<div class="dcd off"></div>'.repeat(off);
+    for (let i = 1; i <= n; i++) { const k = `${ui.dbMonth}-${String(i).padStart(2, '0')}`; c += `<div class="dcd${k === t ? ' td' : ''}" data-dday="${k}"><span>${i}</span>${d.rows.filter(r => r.c[dp.id] === k).map(r => `<button class="dchip" data-row="${r.id}">${esc(rowTitle(d, r))}</button>`).join('')}</div>`; }
+    return `<div class="calh"><button class="mv" data-dbm="-1" aria-label="Mese precedente">${ICX.left}</button><b>${cap(first.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }))}</b><button class="mv" data-dbm="1" aria-label="Mese successivo">${ICX.right}</button></div><div class="calw">${['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map(x => `<span>${x}</span>`).join('')}</div><div class="dcal">${c}</div>`;
+  },
+  gallery(d) {
+    const sp = statusProp(d);
+    return `<div class="gal">${d.rows.map(r => { const img = r.noteId && note(r.noteId) && !note(r.noteId).secret ? (note(r.noteId).html.match(/<img[^>]+src="([^"]+)"/) || [])[1] : null; const o = sp && (sp.opts || []).find(x => x.v === r.c[sp.id]);
+      return `<button class="gcard" data-row="${r.id}"><span class="gcov" style="${img ? `background-image:url('${img.replace(/'/g, '%27')}')` : `background:${o?.c || 'var(--tint-fill)'}`}"></span><b>${esc(rowTitle(d, r))}</b>${d.props.filter(p => p.type !== 'title' && fmtVal(p, r.c[p.id])).slice(0, 3).map(p => `<small>${cellHTML(p, r.c[p.id])}</small>`).join('')}</button>`; }).join('')}<button class="gcard gadd" data-dba="new">${SV.plus}<b>Nuova riga</b></button></div>`;
+  },
+};
+/* scheda di una riga */
+let rowCtx = null;
+function openRow(d, r, focusTitle) {
+  rowCtx = { d, r }; const box = $('#rowdlg'); $('#rowT').textContent = rowTitle(d, r);
+  $('#rowBody').innerHTML = `<div class="cgrp rowf">${d.props.map(p => { const v = r.c[p.id], id = `rf_${p.id}`;
+    const f = p.type === 'title' || p.type === 'text' ? `<input id="${id}" data-rp="${p.id}" value="${esc(v || '')}" placeholder="${p.type === 'title' ? 'Titolo' : '—'}" autocomplete="off">`
+      : p.type === 'date' ? `<input id="${id}" type="date" data-rp="${p.id}" value="${esc(v || '')}">`
+      : p.type === 'number' ? `<input id="${id}" type="number" inputmode="decimal" step="any" data-rp="${p.id}" value="${v ?? ''}" placeholder="0">`
+      : p.type === 'status' ? `<select id="${id}" data-rp="${p.id}"><option value="">—</option>${(p.opts || []).map(o => `<option${o.v === v ? ' selected' : ''}>${esc(o.v)}</option>`).join('')}</select>`
+      : p.type === 'contact' ? `<select id="${id}" data-rp="${p.id}"><option value="">—</option>${sortC().map(c => `<option value="${c.id}"${c.id === v ? ' selected' : ''}>${esc(cName(c))}</option>`).join('')}</select>`
+      : p.type === 'tags' ? `<input id="${id}" data-rp="${p.id}" value="${esc((v || []).join(', '))}" placeholder="separati da virgola" autocomplete="off">`
+      : `<input id="${id}" type="checkbox" class="switch" data-rp="${p.id}"${v ? ' checked' : ''}>`;
+    return `<label class="srow" for="${id}"><span>${esc(p.name)}</span>${f}</label>`; }).join('')}</div>
+    <button class="pill solid rowpage" data-rowpage>${r.noteId && note(r.noteId) ? 'Apri la pagina della riga' : 'Crea una pagina per questa riga'}</button>`;
+  box.classList.remove('closing'); box.hidden = false; if (focusTitle) setTimeout(() => $('#rowBody input')?.focus(), 60);
+}
+function closeRow() { const box = $('#rowdlg'); box.classList.add('closing'); setTimeout(() => { box.hidden = true; box.classList.remove('closing'); }, 190); rowCtx = null; render(); }
+$('#rowBody').addEventListener('input', e => {
+  const k = e.target.dataset.rp; if (!k || !rowCtx) return; const { d, r } = rowCtx, p = d.props.find(x => x.id === k);
+  let v = p.type === 'check' ? e.target.checked : e.target.value;
+  if (p.type === 'number') v = v === '' ? null : +v; if (p.type === 'tags') v = v.split(',').map(x => x.trim()).filter(Boolean);
+  if (v === '' || v == null || v === false) delete r.c[k]; else r.c[k] = v;
+  if (p.type === 'title') { $('#rowT').textContent = rowTitle(d, r); if (r.noteId && note(r.noteId)) note(r.noteId).title = v || ''; }
+  save();
+});
+$('#rowBody').addEventListener('change', e => { if (e.target.type === 'checkbox' || e.target.tagName === 'SELECT') Snd.play('tap'); });
+$('#rowBody').addEventListener('click', e => {
+  if (!e.target.closest('[data-rowpage]') || !rowCtx) return; const { d, r } = rowCtx;
+  if (!r.noteId || !note(r.noteId)) { const t = Date.now(), n = { id: uid(), title: rowTitle(d, r), html: '', folderId: null, files: [], created: t, updated: t }; S.notes.unshift(n); r.noteId = n.id; save(); }
+  const id = r.noteId; closeRow(); ui.noteId = id; render(); go('main'); Snd.play('open');
+});
+$('#rowDone').addEventListener('click', closeRow);
+$('#rowdlg').addEventListener('click', e => { if (e.target.id === 'rowdlg') closeRow(); });
+$('#rowDel').addEventListener('click', async () => { if (!rowCtx) return; const { d, r } = rowCtx; if (await dialog({ title: 'Eliminare la riga?', text: 'La pagina collegata, se c’è, resta tra le note.', ok: 'Elimina', danger: true }) !== '__ok') return; d.rows = d.rows.filter(x => x !== r); save(); Snd.play('del'); closeRow(); });
+/* azioni nella vista */
+async function editProps(d) {
+  const r = await sheet('Proprietà', [...d.props.map(p => ({ id: p.id, label: p.name, sub: PTYPES.find(t => t[0] === p.type)?.[1] || 'Titolo' })), { sep: 1 }, { id: '__add', label: '+ Aggiungi proprietà' }]);
+  if (!r) return;
+  if (r === '__add') { const n = await dialog({ title: 'Nuova proprietà', input: '', ph: 'Nome', ok: 'Avanti' }); if (!n) return; const t = await sheet('Tipo di “' + n + '”', PTYPES.map(([id, l]) => ({ id, label: l }))); if (!t) return;
+    d.props.push({ id: uid(), name: n.trim(), type: t, ...(t === 'status' ? { opts: st('Da fare', 'In corso', 'Fatto') } : {}) }); save(); renderMain(); Snd.play('create'); return; }
+  const p = d.props.find(x => x.id === r);
+  const a = await sheet(p.name, [{ id: 'ren', label: 'Rinomina' }, ...(p.type === 'status' ? [{ id: 'opts', label: 'Modifica le opzioni' }] : []), ...(p.type === 'number' ? [{ id: 'unit', label: 'Unità (es. €)' }] : []), ...(p.type !== 'title' ? [{ id: 'del', label: 'Elimina proprietà', danger: 1 }] : [])]);
+  if (a === 'ren') { const n = await dialog({ title: 'Rinomina', input: p.name, ok: 'Salva' }); if (n) p.name = n.trim(); }
+  else if (a === 'opts') { const n = await dialog({ title: 'Opzioni di “' + p.name + '”', text: 'Separale con una virgola, nell’ordine che preferisci.', input: (p.opts || []).map(o => o.v).join(', '), ok: 'Salva' }); if (n) p.opts = n.split(',').map(x => x.trim()).filter(Boolean).map((v, i) => ({ v, c: (p.opts || []).find(o => o.v === v)?.c || SCOL[(i + 1) % SCOL.length] })); }
+  else if (a === 'unit') { const n = await dialog({ title: 'Unità', input: p.unit || '', ph: '€, km, /10…', ok: 'Salva' }); if (n != null) p.unit = n.trim(); }
+  else if (a === 'del') { if (await dialog({ title: 'Eliminare “' + p.name + '”?', text: 'Si perdono i valori in tutte le righe.', ok: 'Elimina', danger: true }) !== '__ok') return; d.props = d.props.filter(x => x !== p); d.rows.forEach(r => delete r.c[p.id]); Snd.play('del'); }
+  else return;
+  save(); renderMain();
+}
+document.addEventListener('click', e => {
+  if (ui.sel.type !== 'db') return; const d = curDb(); if (!d) return;
+  if (e.target.closest('#rowdlg,#sheet,#dlg')) return;
+  const a = e.target.closest('[data-dba]'); if (a) { if (a.dataset.dba === 'new') newRow(d, ui.dbNewPreset || {}); else editProps(d); return; }
+  const v = e.target.closest('[data-dbv]'); if (v) { d.view = v.dataset.dbv; save(); Snd.play('tap'); renderMain(); return; }
+  const m = e.target.closest('[data-dbm]'); if (m) { const [y, mo] = ui.dbMonth.split('-').map(Number); ui.dbMonth = dkey(new Date(y, mo - 1 + +m.dataset.dbm, 1)).slice(0, 7); Snd.play('move'); renderMain(); return; }
+  const ka = e.target.closest('[data-kadd]'); if (ka) { const sp = statusProp(d); newRow(d, ka.dataset.kadd ? { [sp.id]: ka.dataset.kadd } : {}); return; }
+  const th = e.target.closest('th[data-prop]'); if (th) { editProps(d); return; }
+  const r = e.target.closest('[data-row]'); if (r && (e.target.closest('#paneBody') || e.target.closest('#items'))) { const row = d.rows.find(x => x.id === r.dataset.row); if (row) { Snd.play('open'); openRow(d, row); } return; }
+  const dd = e.target.closest('[data-dday]'); if (dd && e.target.closest('#paneBody')) newRow(d, { [dateProp(d).id]: dd.dataset.dday });
+});
+/* kanban: trascina le carte tra le colonne */
+let kDrag = null;
+document.addEventListener('dragstart', e => { const c = e.target.closest?.('.kcard'); if (!c) return; kDrag = c.dataset.row; c.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', ''); } catch (_) {} });
+document.addEventListener('dragover', e => { const col = e.target.closest?.('.kcol'); if (!col || !kDrag) return; e.preventDefault(); document.querySelectorAll('.kcol.over').forEach(x => x.classList.remove('over')); col.classList.add('over'); });
+document.addEventListener('drop', e => { const col = e.target.closest?.('.kcol'); if (!col || !kDrag) return; e.preventDefault(); const d = curDb(), sp = statusProp(d), r = d.rows.find(x => x.id === kDrag); kDrag = null; if (!r) return; if (col.dataset.kcol) r.c[sp.id] = col.dataset.kcol; else delete r.c[sp.id]; save(); Snd.play('move'); renderMain(); renderList(); });
+document.addEventListener('dragend', () => { kDrag = null; document.querySelectorAll('.kcol.over,.kcard.drag').forEach(x => x.classList.remove('over', 'drag')); });
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
