@@ -932,7 +932,7 @@ $('#paneBody').addEventListener('click', async e => {
   save(); render();
 });
 $('#items').addEventListener('click', e => { const m = e.target.closest('[data-smood]'); if (!m) return; const d = dayInfo(dkey(), true), v = +m.dataset.smood; d.mood = d.mood === v ? undefined : v; Snd.play('link'); save(); render(); });
-NAVX.diary = item => item('stats', null, ICX.chart, 'Umore e abitudini', '') + item('reminders', null, ICX.bell, 'Promemoria', rems().filter(r => !r.done && atDate(r.at) <= new Date()).length || '');
+NAVX.diary = item => item('stats', null, ICX.chart, 'Umore e abitudini', '') + item('ask', null, ICX.spark, 'Chiedi al diario', '') + item('reminders', null, ICX.bell, 'Promemoria', rems().filter(r => !r.done && atDate(r.at) <= new Date()).length || '');
 
 /* ---------- FOGLIO AZIONI ---------- */
 function sheet(title, items) {
@@ -1463,6 +1463,92 @@ $('#photoIn').addEventListener('change', async e => {
   try { const d = dayInfo(k, true); d.photo = await resizeImage(f, 1600, 0.82); d.thumb = await resizeImage(f, 120, 0.7); save(); Snd.play('done'); $('#dayBar').innerHTML = dayBarHTML(k); $('#dayBar .dphoto')?.classList.add('pop'); renderList(); }
   catch (x) { Snd.play('err'); toast(x.message); }
 });
+
+/* ---------- AI SU TUTTO IL DIARIO ---------- */
+ICX.spark = '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
+let DSRC = [];
+const STOP = new Set('della delle dello degli nella nelle nello negli sono anche come cosa questo questa quello quella perché però quando dove molto tutto tutti tutte ancora sempre oggi ieri domani alla alle allo agli dalla dalle sulla sulle stato stata essere avere fatto fare dopo prima mentre senza oppure siamo hanno aveva erano ogni altro altra altri altre cosi così solo più meno fino verso tra fra sui sul nel nei per con che non una uno gli del dei dal dai sua suo suoi sue mio mia miei mie tuo tua'.split(' '));
+function diaryContext() {
+  DSRC = []; let out = '';
+  const add = (src, head, body) => { DSRC.push(src); out += `\n\n[${DSRC.length}] ${head}\n${body}`; };
+  S.notes.filter(n => n.day && !n.secret).sort((a, b) => a.day.localeCompare(b.day)).forEach(n => { const d = dayInfo(n.day); add({ id: n.id, label: kdate(n.day).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }) }, `Diario ${dayTitle(n.day)}${d.mood ? ' · umore: ' + MOODS[d.mood - 1].l : ''}${d.habits ? ' · abitudini fatte: ' + (S.habits || []).filter(h => d.habits[h.id]).map(h => h.name).join(', ') : ''}`, blocks(n.html).join('\n')); });
+  S.notes.filter(n => !n.day && !n.secret).sort((a, b) => b.updated - a.updated).slice(0, 150).forEach(n => add({ id: n.id, label: (n.title || 'Nota').slice(0, 24) }, `Nota «${n.title || 'Senza titolo'}»${(n.tags || []).length ? ' · tag: ' + n.tags.join(', ') : ''} · modificata ${new Date(n.updated).toLocaleDateString('it-IT')}`, blocks(n.html).join('\n')));
+  S.contacts.forEach(c => add({ cid: c.id, label: cName(c).slice(0, 24) }, `Contatto ${cName(c)}${c.stage && (c.first || c.last) ? ' (nome d’arte ' + c.stage + ')' : ''}${c.birthday ? ' · compleanno ' + c.birthday : ''} · citato in ${S.notes.filter(n => (n.html || '').includes(`data-lc="${c.id}"`)).length} note`, strip(c.html)));
+  const ins = moodInsights(lastDays(120)).map(x => `Con ${x.h.name}: umore medio ${x.a.toFixed(1)}, senza: ${x.b.toFixed(1)}`).join('; ');
+  return { text: out.slice(0, 900000), stats: ins };
+}
+function md2(t) { return md(t).replace(/<button class="cite" data-ch="(\d+)" data-q="([^"]*)">Cap\. \d+ ›<\/button>/g, (m, n, q) => `<button class="cite cite2" data-src="${n}" data-q="${q}">${esc(DSRC[n - 1]?.label || 'fonte')} ›</button>`); }
+async function geminiDiary(hist) {
+  const p = prefs(); if (!p.aiModel) { p.aiModel = (await aiModels(p.aiKey))[0]; save(); }
+  const ctx = diaryContext();
+  const sys = `Sei l'assistente personale dell'app Niktion. Rispondi in italiano, con calore ma in modo conciso, basandoti SOLO sui contenuti qui sotto (diario, note, contatti). Oggi è ${dayTitle(dkey())}.
+Quando ti riferisci a un contenuto aggiungi [[N|frase]] dove N è il numero tra parentesi quadre della fonte e "frase" sono da 3 a 10 parole copiate esattamente da quella fonte (per i contatti puoi usare solo [[N]]).
+Per settimana e mese considera le date del diario. Non inventare. Per elenchi usa righe che iniziano con "- ". Puoi usare **grassetto**.
+Legami tra umore e abitudini calcolati dall'app: ${ctx.stats || 'non ancora abbastanza dati'}.
+\nCONTENUTI:${ctx.text || '\n(ancora vuoto)'}`;
+  const r = await fetch(`${AI_URL}/${encodeURIComponent(p.aiModel)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.aiKey },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: hist.map(m => ({ role: m.me ? 'user' : 'model', parts: [{ text: m.t }] })), generationConfig: { temperature: 0.4 } }) });
+  if (!r.ok) throw new Error(aiErr(r.status, (await r.json().catch(() => ({})))?.error?.message));
+  const j = await r.json(); return (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('').trim() || 'Non ho ricevuto una risposta.';
+}
+function localDiary(q) {
+  diaryContext(); const ql = q.toLowerCase(), idx = id => DSRC.findIndex(s => s.id === id) + 1;
+  const first = n => (blocks(n.html).join(' ').match(/[^.!?…]+[.!?…]?/) || [''])[0].trim().slice(0, 140);
+  const ref = n => { const i = idx(n.id), f = first(n); return i ? ` [[${i}|${f.split(/\s+/).slice(0, 6).join(' ')}]]` : ''; };
+  if (/umore|abitudin|legam/.test(ql)) { const ins = moodInsights(lastDays(120)); return ins.length ? '**Cosa emerge dai tuoi dati:**\n' + ins.map(x => `- Nei giorni con **${x.h.name}** l’umore medio è ${x.a.toFixed(1).replace('.', ',')}, contro ${x.b.toFixed(1).replace('.', ',')} senza.`).join('\n') : 'Servono almeno qualche giorno con umore e abitudini segnati (3 con e 3 senza ogni abitudine) per vedere dei legami.'; }
+  const cm = S.contacts.find(c => ql.includes(cName(c).toLowerCase()) || (c.stage && ql.includes(c.stage.toLowerCase())) || (c.first && ql.includes(c.first.toLowerCase())));
+  if (cm) { const ns = S.notes.filter(n => !n.secret && (n.html || '').includes(`data-lc="${cm.id}"`)); return `**${cName(cm)}**${cm.stage && (cm.first || cm.last) ? ` (${cm.stage})` : ''}\n${[cm.email && '- Email: ' + cm.email, cm.phone && '- Telefono: ' + cm.phone, cm.birthday && '- Compleanno: ' + kdate(cm.birthday).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }), strip(cm.html) && '- Appunti: ' + strip(cm.html).slice(0, 200)].filter(Boolean).join('\n')}\n${ns.length ? `\n**Citato in ${ns.length} note:**\n` + ns.slice(0, 8).map(n => `- ${n.title || 'Senza titolo'}: ${first(n)}${ref(n)}`).join('\n') : '\nNon è ancora citato in nessuna nota.'}`; }
+  const N = /mese/.test(ql) ? 30 : /settiman|ultimi giorni/.test(ql) ? 7 : 0;
+  if (N || /riassun|riepilog|com.è andat/.test(ql)) { const ds = lastDays(N || 7), notes = S.notes.filter(n => n.day && ds.includes(n.day) && !n.secret).sort((a, b) => a.day.localeCompare(b.day));
+    const moods = ds.map(k => dayInfo(k).mood).filter(Boolean), avg = moods.length ? moods.reduce((a, b) => a + b) / moods.length : null;
+    const hab = (S.habits || []).map(h => `${h.name} ${ds.filter(k => dayInfo(k).habits?.[h.id]).length}/${ds.length}`).join(', ');
+    const words = {}; notes.forEach(n => (strip(n.html).toLowerCase().match(/[\p{L}]{4,}/gu) || []).forEach(w => { if (!STOP.has(w)) words[w] = (words[w] || 0) + 1; }));
+    const top = Object.entries(words).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]);
+    return `**${N === 30 ? 'Il tuo mese' : 'La tua settimana'}**\n- Pagine scritte: ${notes.length} su ${ds.length} giorni\n- Umore medio: ${avg ? avg.toFixed(1).replace('.', ',') + ' (' + MOODS[Math.round(avg) - 1].l + ')' : 'non segnato'}\n- Abitudini: ${hab || 'nessuna'}${top.length ? '\n- Parole che tornano: ' + top.join(', ') : ''}${notes.length ? '\n\n**Giorno per giorno:**\n' + notes.map(n => `- ${kdate(n.day).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric' })}: ${first(n) || '(senza testo)'}${ref(n)}`).join('\n') : ''}`; }
+  const qw = (ql.match(/[\p{L}\d]{4,}/gu) || []).filter(w => !STOP.has(w)); const hits = [];
+  S.notes.filter(n => !n.secret).forEach(n => blocks(n.html).forEach(b => { const sc = qw.filter(w => b.toLowerCase().includes(w)).length; if (sc) hits.push({ n, b, sc }); }));
+  hits.sort((a, b) => b.sc - a.sc);
+  return hits.length ? '**Ho trovato:**\n' + hits.slice(0, 6).map(h => `- ${h.n.title || 'Senza titolo'}: ${h.b.slice(0, 160)} [[${idx(h.n.id)}|${h.b.split(/\s+/).slice(0, 6).join(' ')}]]`).join('\n') : 'Non ho trovato niente con queste parole nel diario e nelle note.';
+}
+PANES.ask = {
+  title: () => 'Chiedi al diario', direct: true, hideNew: true,
+  list: () => '<p class="hint left">Fai domande su diario, note e contatti: riassunti della settimana, legami tra umore e abitudini, sintesi su una persona. Le note segrete non vengono mai lette.</p>',
+  main(el) {
+    const p = prefs(), chat = AI.chats.__diary ||= []; diaryContext();
+    $('#paneTools').innerHTML = chat.length ? '<button class="pill" data-dask="clear">Nuova chat</button>' : '';
+    el.innerHTML = `<div class="mhead"><div><small>Assistente</small><h2>Chiedi al diario</h2></div></div>
+      <div class="aistat ${p.aiKey ? 'on' : ''}">${p.aiKey ? `<span class="dot"></span>Gemini · ${esc(p.aiModel || 'automatico')}` : `<span>Modalità base senza AI: riepiloghi, statistiche e ricerca calcolati sul dispositivo. Collega Gemini per risposte scritte, è gratis.</span><button class="pill solid" data-ai2="key">Collega</button>`}</div>
+      <div class="ailog" id="aiLog">${chat.length ? chat.map(m => `<div class="msg ${m.me ? 'me' : 'bot'}${m.err ? ' err' : ''}">${m.me ? esc(m.t) : md2(m.t)}${m.local ? '<small>Risposta senza AI</small>' : ''}</div>`).join('') :
+        `<div class="aiempty"><p>Cosa vuoi sapere?</p><div class="chips2">${['Riassumi la mia settimana', 'Com’è andato il mese?', 'Che legame c’è tra umore e abitudini?', 'Cosa so di…'].map(c => `<button class="pill" data-dask="${c}">${c}</button>`).join('')}</div></div>`}
+        ${AI.busy ? '<div class="msg bot typing"><span></span><span></span><span></span></div>' : ''}</div>
+      <form class="aiform" id="dForm"><textarea id="dQ" rows="1" placeholder="Scrivi una domanda…" aria-label="Domanda per il diario"></textarea><button class="round" aria-label="Invia" ${AI.busy ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
+      <p class="mnote">${p.aiKey ? 'Le note segrete non vengono mai inviate. Con il piano gratuito Google può usare i testi inviati per migliorare i suoi servizi.' : 'Tutto resta sul dispositivo.'}</p>`;
+    const log = $('#aiLog'); log.scrollTop = log.scrollHeight;
+  },
+};
+async function askDiary(q) {
+  if (!q.trim() || AI.busy) return; const chat = AI.chats.__diary ||= []; chat.push({ me: true, t: q.trim() }); AI.busy = true; Snd.play('tap'); renderMain();
+  try { if (prefs().aiKey) chat.push({ t: await geminiDiary(chat.filter(m => !m.err && !m.local)) }); else { await new Promise(r => setTimeout(r, 400)); chat.push({ t: localDiary(q), local: true }); } Snd.play('link'); }
+  catch (e) { chat.push({ t: e.message || 'Errore di rete.', err: true }); Snd.play('err'); }
+  AI.busy = false; if (ui.sel.type === 'ask') renderMain();
+}
+$('#paneBody').addEventListener('submit', e => { if (e.target.id !== 'dForm') return; e.preventDefault(); const q = $('#dQ').value; $('#dQ').value = ''; askDiary(q); });
+$('#paneBody').addEventListener('keydown', e => { if (e.target.id === 'dQ' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#dForm').requestSubmit(); } });
+$('#paneBody').addEventListener('click', async e => {
+  if (ui.sel.type !== 'ask') return;
+  if (e.target.closest('[data-ai2=key]')) { openSettings(); setTimeout(() => { $('#aiKey').scrollIntoView({ block: 'center' }); $('#aiKey').focus(); }, 250); return; }
+  const b = e.target.closest('[data-dask]'); if (!b) return; const t = b.dataset.dask;
+  if (t === 'clear') { AI.chats.__diary = []; Snd.play('tap'); renderMain(); return; }
+  if (t.endsWith('…')) { const c = await sheet('Di chi vuoi una sintesi?', sortC().map(c => ({ id: c.id, label: cName(c) }))); if (c) askDiary('Fammi una sintesi su ' + cName(contact(c))); return; }
+  askDiary(t);
+});
+document.addEventListener('click', e => {
+  const c = e.target.closest('.cite2'); if (!c) return; e.stopImmediatePropagation(); const s = DSRC[+c.dataset.src - 1]; if (!s) return;
+  if (s.cid) { openContact(s.cid); return; }
+  ui.sel = { type: note(s.id)?.day ? 'journal' : 'all', id: null }; openNote(s.id); Snd.play('link');
+  if (c.dataset.q) setTimeout(() => { const m = highlight(ed, c.dataset.q); if (m && m.tagName === 'MARK') { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => { m.replaceWith(...m.childNodes); }, 3000); } }, 120);
+}, true);
+$('#qaAsk').addEventListener('click', () => { const c = cur(); if (!isC(c)) return; ui.sel = { type: 'ask', id: null }; ui.noteId = null; render(); go('main'); askDiary('Fammi una sintesi su ' + cName(c)); });
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
