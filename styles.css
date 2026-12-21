@@ -743,3 +743,23 @@ figure.memo figcaption{font:12px var(--sf);color:var(--label-2)}
 .dpb .pill{min-height:30px;font-size:13px}
 .lkbox .lkpk{background:var(--fill);color:var(--tint);display:flex;align-items:center;justify-content:center;gap:8px}
 .lkpk svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ===== Stampa e PDF ===== */
+#printArea{display:none}
+@media print{
+  @page{margin:18mm 16mm}
+  body.printing{display:block!important;background:#fff!important;color:#000!important;overflow:visible!important;height:auto!important}
+  body.printing>*:not(#printArea){display:none!important}
+  body.printing #printArea{display:block!important;font:12pt/1.6 Lora,Georgia,serif;color:#000}
+  #printArea .ptit{font:700 26pt/1.15 "Playfair Display",Georgia,serif;margin:0 0 6mm;color:#4E2E1E}
+  #printArea h2{font:600 17pt/1.2 Lora,Georgia,serif;margin:8mm 0 3mm;color:#2B1E15}
+  #printArea .pch{break-before:page}
+  #printArea .pch:first-of-type{break-before:auto}
+  #printArea .plbl{font:600 9pt -apple-system,sans-serif;color:#8B5A36;margin:0}
+  #printArea .ptoc ol{padding-left:6mm}
+  #printArea img{max-width:100%;max-height:200mm;break-inside:avoid}
+  #printArea .cbody,#printArea .cbody *{color:#000!important}
+  #printArea table.tbl{display:table}
+  #printArea .pfoot{margin-top:10mm;font:9pt -apple-system,sans-serif;color:#888}
+  #printArea a.lk{background:none;padding:0;color:#4E2E1E}
+}

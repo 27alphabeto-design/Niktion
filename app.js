@@ -435,10 +435,12 @@ $('#bkAdd').addEventListener('click', async () => {
   b.chapters.push(r); Snd.play('create'); save(); render();
 });
 $('#bkCopy').addEventListener('click', async () => {
+  const how = await sheet('Esporta il libro', [{ id: 'pdf', label: 'PDF (stampa o salva)' }, { id: 'md', label: 'Markdown (.md)' }, { id: 'copy', label: 'Copia il testo' }]); if (!how) return;
+  if (how !== 'copy') return exportBook(book(ui.sel.id), how);
   const b = book(ui.sel.id);
   const txt = b.title + '\n\n' + b.chapters.map(note).filter(Boolean).map(n => n.secret ? (view(n) || { title: 'Capitolo segreto', html: '' }) : n).map((n, i) => `Capitolo ${i + 1} — ${n.title || 'Senza titolo'}\n\n${strip(n.html)}`).join('\n\n');
   try { await navigator.clipboard.writeText(txt); $('#bkCopy').textContent = 'Copiato ✓'; } catch (e) { $('#bkCopy').textContent = 'Copia non riuscita'; }
-  setTimeout(() => $('#bkCopy').textContent = 'Copia Testo', 1800);
+  setTimeout(() => $('#bkCopy').textContent = 'Esporta', 1800);
 });
 
 /* --- editor --- */
@@ -856,7 +858,7 @@ PANES.journal = {
     const month = S.notes.filter(n => n.day && n.day.startsWith(ui.calMonth)).sort((a, b) => b.day.localeCompare(a.day));
     return calHTML() +
       `<h3 class="lsec">Un anno fa oggi</h3>` + (ago.length ? ago.map(n => noteItem(n, '').replace('<h3>', `<h3><span class="yr">${t.slice(0, 4) - n.day.slice(0, 4) === 1 ? '1 anno fa' : (t.slice(0, 4) - n.day.slice(0, 4)) + ' anni fa'}</span> `)).join('') : '<p class="hint left">Nessun ricordo per questa data, per ora. Tra un anno qui ritroverai la pagina di oggi.</p>') +
-      `<h3 class="lsec">${cap(kdate(ui.calMonth + '-01').toLocaleDateString('it-IT', { month: 'long' }))}</h3>` + (month.map(n => noteItem(n, '')).join('') || '<p class="hint left">Nessuna pagina in questo mese.</p>');
+      `<h3 class="lsec">${cap(kdate(ui.calMonth + '-01').toLocaleDateString('it-IT', { month: 'long' }))}</h3>` + (month.map(n => noteItem(n, '')).join('') || '<p class="hint left">Nessuna pagina in questo mese.</p>') + '<button class="pill trbtn" data-exp="diary">Esporta il diario</button>';
   },
 };
 $('#items').addEventListener('click', e => {
@@ -936,12 +938,14 @@ $('#items').addEventListener('click', e => { const m = e.target.closest('[data-s
 NAVX.diary = item => item('stats', null, ICX.chart, 'Umore e abitudini', '') + item('ask', null, ICX.spark, 'Chiedi al diario', '') + item('reminders', null, ICX.bell, 'Promemoria', rems().filter(r => !r.done && atDate(r.at) <= new Date()).length || '');
 
 /* ---------- FOGLIO AZIONI ---------- */
+let shSeq = 0;
 function sheet(title, items) {
+  const my = ++shSeq;
   return new Promise(res => {
     const box = $('#sheet'); $('#shTitle').textContent = title || ''; $('#shTitle').hidden = !title;
     items = items.filter(Boolean); $('#shItems').innerHTML = items.map(it => it.sep ? '<hr>' : `<button data-sh="${esc(it.id)}" class="${it.danger ? 'red' : ''}"${it.off ? ' disabled' : ''}>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</button>`).join('');
     box.classList.remove('closing'); box.hidden = false; Snd.play('tap');
-    const done = v => { box.classList.add('closing'); setTimeout(() => { box.hidden = true; box.classList.remove('closing'); }, 200); box.onclick = null; res(v); };
+    const done = v => { box.classList.add('closing'); setTimeout(() => { if (shSeq !== my) return; box.hidden = true; box.classList.remove('closing'); }, 200); box.onclick = null; res(v); };
     box.onclick = e => { const b = e.target.closest('[data-sh]'); if (b) done(b.dataset.sh || null); else if (e.target === box) done(null); };
   });
 }
@@ -1597,6 +1601,61 @@ $('#secPk').addEventListener('click', async () => {
   if (S.vault?.pk) { if (await dialog({ title: 'Disattivare Face ID / Touch ID?', text: 'Le note segrete si apriranno solo con la password.', ok: 'Disattiva', danger: true }) !== '__ok') return; delete S.vault.pk; save(); Snd.play('tap'); toast('Sblocco biometrico disattivato'); return; }
   enablePk();
 });
+
+/* ---------- ESPORTAZIONE PDF E MARKDOWN ---------- */
+function htmlToMd(html) {
+  const d = document.createElement('div'); d.innerHTML = html || '';
+  const inl = n => [...n.childNodes].map(c => { if (c.nodeType === 3) return c.data.replace(/\s+/g, ' '); if (c.nodeType !== 1) return ''; const t = c.tagName, x = inl(c);
+    if (/^(B|STRONG)$/.test(t)) return x.trim() ? `**${x.trim()}**` : ''; if (/^(I|EM)$/.test(t)) return x.trim() ? `*${x.trim()}*` : ''; if (t === 'BR') return '  \n'; if (t === 'IMG') return '[immagine]'; if (t === 'CODE') return '`' + x + '`'; return x; }).join('');
+  const blk = (n, pre = '') => [...n.childNodes].map(c => {
+    if (c.nodeType === 3) return c.data.trim() ? pre + c.data.trim() + '\n\n' : ''; if (c.nodeType !== 1) return ''; const t = c.tagName;
+    if (t === 'H1') return `## ${inl(c).trim()}\n\n`; if (t === 'H2') return `### ${inl(c).trim()}\n\n`; if (t === 'H3') return `#### ${inl(c).trim()}\n\n`;
+    if (t === 'P' || t === 'DIV') return inl(c).trim() ? pre + inl(c).trim() + '\n\n' : '';
+    if (t === 'UL' || t === 'OL') return [...c.children].map((li, i) => pre + (c.classList.contains('todo') ? `- [${li.classList.contains('done') ? 'x' : ' '}] ` : t === 'OL' ? `${i + 1}. ` : '- ') + inl(li).trim()).join('\n') + '\n\n';
+    if (t === 'BLOCKQUOTE' || t === 'ASIDE') return blk(c, pre + '> ').replace(/\n\n$/, '\n') + '\n';
+    if (t === 'PRE') return '```\n' + c.textContent.replace(/\n$/, '') + '\n```\n\n';
+    if (t === 'HR') return '---\n\n';
+    if (t === 'DETAILS') return `**${inl(c.querySelector('summary') || c).trim()}**\n\n` + blk(Object.assign(c.cloneNode(true), {}).querySelector ? (() => { const k = c.cloneNode(true); k.querySelector('summary')?.remove(); return k; })() : c);
+    if (t === 'TABLE') { const rows = [...c.querySelectorAll('tr')].map(r => [...r.children].map(x => inl(x).trim().replace(/\|/g, '\\|') || ' ')); if (!rows.length) return ''; return [`| ${rows[0].join(' | ')} |`, `|${rows[0].map(() => ' --- ').join('|')}|`, ...rows.slice(1).map(r => `| ${r.join(' | ')} |`)].join('\n') + '\n\n'; }
+    if (t === 'FIGURE') return c.querySelector('audio') ? `[memo vocale: ${c.textContent.trim()}]\n\n` : '[immagine]\n\n';
+    if (t === 'IMG') return '[immagine]\n\n';
+    return blk(c, pre);
+  }).join('');
+  return blk(d).replace(/\n{3,}/g, '\n\n').trim();
+}
+const fname = t => (t || 'Niktion').replace(/[^\p{L}\d \-_.]/gu, '').trim().slice(0, 60) || 'Niktion';
+function printDoc(title, body) {
+  const pa = $('#printArea'); pa.innerHTML = `<h1 class="ptit">${esc(title)}</h1>${body}<p class="pfoot">Esportato da Niktion · ${new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}</p>`;
+  document.body.classList.add('printing'); const end = () => { document.body.classList.remove('printing'); pa.innerHTML = ''; removeEventListener('afterprint', end); };
+  addEventListener('afterprint', end);
+  try { window.print(); } catch (e) { end(); toast('La stampa non è disponibile qui: funziona nell’app installata'); }
+  setTimeout(() => { if (document.body.classList.contains('printing') && !matchMedia('print').matches) end(); }, 60000);
+}
+const noteBody = n => { const v = view(n); return v ? v : null; };
+async function exportNote(n, how) {
+  const v = noteBody(n); if (!v) { toast('Sblocca la nota per esportarla'); return; }
+  if (n.secret && await dialog({ title: 'Esportare una nota segreta?', text: 'Il file esportato non sarà cifrato.', ok: 'Esporta' }) !== '__ok') return;
+  if (how === 'md') { await saveFile(fname(v.title) + '.md', `# ${v.title || 'Senza titolo'}\n\n${htmlToMd(v.html)}\n`, 'text/markdown'); Snd.play('done'); }
+  else printDoc(v.title || 'Senza titolo', `<div class="cbody">${v.html}</div>`);
+}
+async function exportBook(b, how) {
+  const ch = chapterViews(b);
+  if (how === 'md') { await saveFile(fname(b.title) + '.md', `# ${b.title}\n\n` + ch.map(x => `## Capitolo ${x.k + 1}: ${x.v ? x.v.title || 'Senza titolo' : 'Capitolo segreto'}\n\n${x.v ? htmlToMd(x.v.html) : '_(contenuto cifrato)_'}`).join('\n\n') + '\n', 'text/markdown'); Snd.play('done'); return; }
+  printDoc(b.title, `<nav class="ptoc"><h2>Indice</h2><ol>${ch.map(x => `<li>${esc(x.v ? x.v.title || 'Senza titolo' : 'Capitolo segreto')}</li>`).join('')}</ol></nav>` + ch.map(x => `<section class="pch"><p class="plbl">Capitolo ${x.k + 1}</p><h2>${esc(x.v ? x.v.title || 'Senza titolo' : 'Capitolo segreto')}</h2><div class="cbody">${x.v ? x.v.html : '<p><i>Contenuto cifrato.</i></p>'}</div></section>`).join(''));
+}
+async function exportDiary() {
+  const range = await sheet('Esporta il diario', [{ id: '30', label: 'Ultimi 30 giorni' }, { id: '365', label: 'Ultimo anno' }, { id: 'all', label: 'Tutto il diario' }]); if (!range) return;
+  const how = await sheet('Formato', [{ id: 'pdf', label: 'PDF (stampa o salva)' }, { id: 'md', label: 'Markdown (.md)' }]); if (!how) return;
+  const from = range === 'all' ? '0' : lastDays(+range)[0];
+  const ds = S.notes.filter(n => n.day && n.day >= from).sort((a, b) => a.day.localeCompare(b.day));
+  if (!ds.length) { toast('Nessuna pagina in questo periodo'); return; }
+  const meta = n => { const d = dayInfo(n.day), h = (S.habits || []).filter(x => d.habits?.[x.id]).map(x => x.name); return [d.mood && 'Umore: ' + MOODS[d.mood - 1].l, h.length && 'Abitudini: ' + h.join(', ')].filter(Boolean).join(' · '); };
+  if (how === 'md') { await saveFile(`Diario Niktion ${dkey()}.md`, '# Diario\n\n' + ds.map(n => { const v = view(n); return `## ${dayTitle(n.day)}\n\n${meta(n) ? '_' + meta(n) + '_\n\n' : ''}${v ? htmlToMd(v.html) : '_(pagina cifrata)_'}`; }).join('\n\n') + '\n', 'text/markdown'); Snd.play('done'); return; }
+  printDoc('Diario', ds.map(n => { const v = view(n), d = dayInfo(n.day); return `<section class="pch"><h2>${dayTitle(n.day)}</h2>${meta(n) ? `<p class="plbl">${esc(meta(n))}</p>` : ''}${d.photo ? `<p><img src="${d.photo}" alt=""></p>` : ''}<div class="cbody">${v ? v.html : '<p><i>Pagina cifrata.</i></p>'}</div></section>`; }).join(''));
+}
+MORE.push(n => ({ sep: 1 }), n => ({ id: 'exp', label: 'Esporta…', sub: 'PDF o Markdown' }));
+MORE_ACT.exp = async n => { const how = await sheet('Esporta la nota', [{ id: 'pdf', label: 'PDF (stampa o salva)' }, { id: 'md', label: 'Markdown (.md)' }]); if (how) exportNote(n, how); };
+$('#items').addEventListener('click', e => { if (e.target.closest('[data-exp=diary]')) exportDiary(); });
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',

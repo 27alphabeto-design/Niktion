@@ -39,6 +39,22 @@ Ogni libro può avere una o più "magie", scelte alla creazione o dal pulsante c
 
 I convertitori in `vendor/` sono pdf.js (Mozilla, licenza Apache 2.0) e mammoth.js (licenza BSD-2), con le rispettive licenze.
 
+## Diario e organizzazione (Niktion v2)
+
+- **Diario**: “Oggi” apre la pagina del giorno; calendario mensile con i giorni scritti, umore e foto; “Un anno fa oggi”.
+- **Umore e abitudini**: cinque umori, abitudini da spuntare, grafici di settimana e mese, serie e legami tra umore e abitudini.
+- **Modelli, cestino, versioni**: 6 modelli pronti più i tuoi; le cose eliminate restano 30 giorni in “Eliminati”; ogni nota conserva fino a 20 versioni.
+- **Tag, fissate, sotto-pagine** con percorso in alto.
+- **Editor a blocchi**: scrivi “/” per checklist, sezioni a scomparsa, riquadri, citazioni, divisori, tabelle, codice, sotto-pagine; la maniglia a sinistra sposta i blocchi.
+- **Database**: tabella, Kanban, calendario e galleria; modelli Progetti, Collaborazioni, Letture, Abitudini, Spese.
+- **Promemoria** in-app con ripetizioni e compleanni; esportazione .ics per Calendario e Promemoria di Apple.
+- **Memo vocali e foto del giorno.**
+- **Chiedi al diario**: riepiloghi, legami umore/abitudini e sintesi per contatto (Gemini o modalità base sul dispositivo).
+- **Face ID / Touch ID** per le note segrete (passkey), con la password come riserva.
+- **Esportazione** di note, libri e diario in PDF (stampa) e Markdown.
+
+Tutti i dati restano sul dispositivo. Usa Impostazioni › Esporta backup per conservarli o spostarli.
+
 ## Backup
 
 Impostazioni (ingranaggio) → *Esporta backup* salva un file con note, libri, contatti e allegati. *Importa backup* lo ripristina, unendolo o sostituendo tutto.
