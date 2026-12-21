@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Niktion</title>
+<meta name="claude:search" content="Niktion è un'app per prendere appunti in stile Note di Apple, con cartelle per dividere le note, ricerca, file allegati e testo formattato con cinque font, titoli, allineamento e colori. Le note si possono raccogliere in libri, letti come un unico documento in cui ogni nota è un capitolo da riordinare. Include backup, suoni, modalità giorno e notte e una rubrica di contatti da menzionare con @ e collegamenti tra note con #. Ha uno stile Apple con un marrone tabacco-cioccolato ed è installabile su iPhone e Mac.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4E2E1E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Niktion">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="mask-icon" href="logo.svg" color="#4E2E1E">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-view="list">
+
+<!-- animazione di apertura -->
+<div id="splash" aria-hidden="true">
+  <div class="sp-logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Niktion">
+<defs>
+<radialGradient id="spBg" cx="28%" cy="12%" r="100%"><stop offset="0" stop-color="#7C5038"/><stop offset=".55" stop-color="#4E2E1E"/><stop offset="1" stop-color="#28160C"/></radialGradient>
+<linearGradient id="spAu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3DDAE"/><stop offset=".45" stop-color="#D6A86C"/><stop offset="1" stop-color="#A47240"/></linearGradient>
+</defs>
+<rect width="100" height="100" rx="22" fill="url(#spBg)"/>
+<rect x="8" y="8" width="84" height="84" rx="15" fill="none" stroke="url(#spAu)" stroke-width=".7" opacity=".6"/>
+<g fill="#F5E8D8">
+<rect x="29.2" y="27" width="3" height="46.4"/>
+<rect x="67.8" y="27" width="3" height="49"/>
+<rect x="22.5" y="26" width="17" height="1.6" rx=".4"/>
+<rect x="61" y="26" width="17" height="1.6" rx=".4"/>
+<rect x="23" y="72.4" width="16" height="1.6" rx=".4"/>
+</g>
+<path d="M29.2 26H39.8L70.8 76.4H60.2Z" fill="url(#spAu)"/>
+<circle cx="78.5" cy="21.5" r="1.3" fill="url(#spAu)"/>
+</svg></div>
+  <div class="sp-word"><span style="--i:0">N</span><span style="--i:1">i</span><span style="--i:2">k</span><span style="--i:3">t</span><span style="--i:4">i</span><span style="--i:5">o</span><span style="--i:6">n</span></div>
+  <div class="sp-line"></div>
+</div>
+
+<!-- COLONNA 1: cartelle e libri -->
+<aside id="side">
+  <div class="brand">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Niktion">
+<defs>
+<radialGradient id="sbBg" cx="28%" cy="12%" r="100%"><stop offset="0" stop-color="#7C5038"/><stop offset=".55" stop-color="#4E2E1E"/><stop offset="1" stop-color="#28160C"/></radialGradient>
+<linearGradient id="sbAu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3DDAE"/><stop offset=".45" stop-color="#D6A86C"/><stop offset="1" stop-color="#A47240"/></linearGradient>
+</defs>
+<rect width="100" height="100" rx="22" fill="url(#sbBg)"/>
+<rect x="8" y="8" width="84" height="84" rx="15" fill="none" stroke="url(#sbAu)" stroke-width=".7" opacity=".6"/>
+<g fill="#F5E8D8">
+<rect x="29.2" y="27" width="3" height="46.4"/>
+<rect x="67.8" y="27" width="3" height="49"/>
+<rect x="22.5" y="26" width="17" height="1.6" rx=".4"/>
+<rect x="61" y="26" width="17" height="1.6" rx=".4"/>
+<rect x="23" y="72.4" width="16" height="1.6" rx=".4"/>
+</g>
+<path d="M29.2 26H39.8L70.8 76.4H60.2Z" fill="url(#sbAu)"/>
+<circle cx="78.5" cy="21.5" r="1.3" fill="url(#sbAu)"/>
+</svg>
+    <span>Niktion</span>
+    <button id="openSet" class="gear" aria-label="Impostazioni" title="Impostazioni"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></button>
+  </div>
+  <nav id="nav"></nav>
+</aside>
+
+<!-- COLONNA 2: elenco note / capitoli -->
+<section id="list">
+  <header class="lhead">
+    <button class="back" data-go="side"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Cartelle</button>
+    <div class="lrow">
+      <h1 id="ltitle">Tutte le note</h1>
+      <button id="newNote" class="round" aria-label="Nuova nota" title="Nuova nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.4 2.6a2 2 0 012.9 2.9L12 14.8 8.5 15.5l.7-3.5z"/></svg>
+      </button>
+    </div>
+    <label class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" type="search" placeholder="Cerca in tutte le note" autocomplete="off" aria-label="Cerca">
+    </label>
+  </header>
+  <div id="items"></div>
+  <footer class="lfoot glassy"><span id="lcount"></span><button id="newNote2" class="round" aria-label="Nuova nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.4 2.6a2 2 0 012.9 2.9L12 14.8 8.5 15.5l.7-3.5z"/></svg></button></footer>
+</section>
+
+<!-- COLONNA 3: editor, lettura libro, vuoto -->
+<main id="main">
+  <div id="empty" class="empty">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="12" y="6" width="40" height="52" rx="5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M22 20h20M22 30h20M22 40h12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+    <p>Nessuna nota selezionata</p>
+  </div>
+
+  <section id="editor" hidden>
+    <div class="ebar glassy">
+      <button class="back" id="edBack"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg><span>Note</span></button>
+      <span id="status" class="status"></span>
+      <div class="emeta">
+        <select id="edFolder" aria-label="Cartella"></select>
+        <select id="edBook" aria-label="Aggiungi a un libro"></select>
+        <button id="edDel" class="icon danger" title="Elimina nota" aria-label="Elimina nota">
+          <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="toolbar glassy" id="tb" role="toolbar" aria-label="Formattazione">
+      <select id="tbBlock" aria-label="Stile paragrafo">
+        <option value="p">Corpo</option>
+        <option value="h1">Intestazione</option>
+        <option value="h2">Sottointestazione</option>
+      </select>
+      <select id="tbFont" aria-label="Carattere"></select>
+      <span class="sep"></span>
+      <button data-cmd="bold" title="Grassetto"><b>B</b></button>
+      <button data-cmd="italic" title="Corsivo"><i>I</i></button>
+      <button data-cmd="underline" title="Sottolineato"><u>U</u></button>
+      <span class="sep"></span>
+      <button data-cmd="justifyLeft" title="Allinea a sinistra"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg></button>
+      <button data-cmd="justifyCenter" title="Centra"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></svg></button>
+      <button data-cmd="justifyRight" title="Allinea a destra"><svg viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></svg></button>
+      <button data-cmd="justifyFull" title="Giustifica"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg></button>
+      <span class="sep"></span>
+      <span id="swatches" class="swatches"></span>
+      <label class="custom" id="tbColorWrap" title="Colore attuale · scegli un altro colore"><input type="color" id="tbColor" value="#8B5A36" aria-label="Scegli colore"></label>
+      <span class="sep"></span>
+      <button data-cmd="insertUnorderedList" title="Elenco puntato"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg></button>
+      <label class="attach" title="Carica file o immagini">
+        <svg viewBox="0 0 24 24"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7-7L13 4.5a3.3 3.3 0 014.7 4.7l-7.8 7.8a1.7 1.7 0 01-2.4-2.4l7.1-7.1"/></svg>
+        <input type="file" id="tbFile" multiple hidden>
+      </label>
+    </div>
+
+    <div class="paper">
+      <div id="cHead" class="chead" hidden>
+        <div class="avatar big" id="cAv"></div>
+        <h1 id="cName"></h1>
+        <p id="cSub"></p>
+        <div class="qa">
+          <a id="qaTel" class="qbtn"><svg viewBox="0 0 24 24"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 005 5L14 13l5 2v3a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg><span>Chiama</span></a>
+          <a id="qaMail" class="qbtn"><svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 7l9 6 9-6"/></svg><span>Email</span></a>
+          <a id="qaWeb" class="qbtn" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9s1.2-6.4 3.7-9z"/></svg><span>Sito</span></a>
+        </div>
+        <div class="cgrp">
+          <label class="crow"><span>Nome</span><input id="cFirst" autocomplete="off" placeholder="Nome"></label>
+          <label class="crow"><span>Cognome</span><input id="cLast" autocomplete="off" placeholder="Cognome"></label>
+          <label class="crow"><span>Nome d’arte</span><input id="cStage" autocomplete="off" placeholder="Facoltativo"></label>
+        </div>
+        <div class="cgrp">
+          <label class="crow"><span>Telefono</span><input id="cPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="+39 …"></label>
+          <label class="crow"><span>Email</span><input id="cEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" placeholder="nome@esempio.it"></label>
+          <label class="crow"><span>Sito web</span><input id="cWeb" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="www.esempio.it"></label>
+        </div>
+        <h3 class="clabel">Note sul contatto</h3>
+      </div>
+      <input id="edTitle" class="etitle" placeholder="Titolo" autocomplete="off" aria-label="Titolo della nota">
+      <div id="edBooks" class="chips"></div>
+      <div id="ed" class="content" contenteditable="true" spellcheck="true" data-ph="Inizia a scrivere… usa # per collegare una nota e @ per un contatto"></div>
+      <div id="edFiles" class="files"></div>
+      <div id="edLinks" class="blinks"></div>
+    </div>
+  </section>
+
+  <section id="reader" hidden>
+    <div class="ebar glassy">
+      <button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Capitoli</button>
+      <span></span>
+      <div class="emeta">
+        <button id="bkCopy" class="pill">Copia Testo</button>
+        <button id="bkAdd" class="pill solid">+ Capitolo</button>
+      </div>
+    </div>
+    <div class="book" id="book"></div>
+  </section>
+</main>
+
+<!-- suggerimenti per # e @ -->
+<div id="ac" class="ac glassy" role="listbox" aria-label="Suggerimenti" hidden></div>
+
+<!-- impostazioni -->
+<div id="set" class="dlg" hidden>
+  <div class="sbox" role="dialog" aria-modal="true" aria-labelledby="setT">
+    <header><span></span><h2 id="setT">Impostazioni</h2><button id="setClose" class="done">Fine</button></header>
+    <h3>Aspetto</h3>
+    <div class="seg" role="radiogroup" aria-label="Aspetto">
+      <button role="radio" data-theme-set="auto">Automatico</button>
+      <button role="radio" data-theme-set="light">Giorno</button>
+      <button role="radio" data-theme-set="dark">Notte</button>
+    </div>
+    <h3>Suoni</h3>
+    <div class="cgrp"><label class="srow"><span>Suoni dell’app</span><input type="checkbox" id="setSound" class="switch"></label></div>
+    <p class="foot">Suoni brevi quando apri, crei, colleghi o elimini qualcosa.</p>
+    <h3>Backup</h3>
+    <div class="cgrp">
+      <button class="srow act" id="bkExport">Esporta backup</button>
+      <label class="srow act">Importa backup<input type="file" id="bkImport" accept=".json,application/json" hidden></label>
+    </div>
+    <p class="foot" id="bkInfo"></p>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- finestra di dialogo -->
+<div id="dlg" class="dlg" hidden>
+  <form id="dlgForm" class="dbox">
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgText"></p>
+    <input id="dlgInput" autocomplete="off">
+    <select id="dlgSelect"></select>
+    <div class="dbtns" id="dlgBtns"></div>
+  </form>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
