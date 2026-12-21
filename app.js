@@ -195,6 +195,7 @@ function renderNav() {
     `<div class="nh">Rubrica</div><div class="grp">${item('contacts', null, IC.person, 'Contatti', S.contacts.length)}</div>` +
     `<div class="nh">Cartelle<button id="addFolder" aria-label="Nuova cartella" title="Nuova cartella">${SV.plus}</button></div>` +
     (S.folders.length ? `<div class="grp">${S.folders.map(f => item('folder', f.id, IC.folder, f.name, S.notes.filter(n => n.folderId === f.id).length)).join('')}</div>` : '<p class="sidehint">Nessuna cartella</p>') +
+    (allTags().length ? `<div class="nh">Tag</div><div class="grp">${allTags().map(([t, c]) => item('tag', esc(t), ICX.tag, t, c)).join('')}</div>` : '') +
     `<div class="nh">Libri<button id="addBook" aria-label="Nuovo libro" title="Nuovo libro">${SV.plus}</button></div>` +
     (S.books.length ? `<div class="grp">${S.books.map(b => item('book', b.id, IC.book, b.title, b.chapters.length)).join('')}</div>` : '<p class="sidehint">Un libro unisce più note in un unico testo a capitoli.</p>') + NAVX.end(item);
   renderNav.item = item;
@@ -203,7 +204,7 @@ $('#nav').addEventListener('click', async e => {
   if (e.target.closest('#addFolder')) return newFolder();
   if (e.target.closest('#addBook')) return newBook();
   const ed = e.target.closest('[data-edit]');
-  if (ed) { e.stopPropagation(); return ed.dataset.edit === 'folder' ? editFolder(ed.dataset.id) : editBook(ed.dataset.id); }
+  if (ed) { e.stopPropagation(); return ed.dataset.edit === 'folder' ? editFolder(ed.dataset.id) : ed.dataset.edit === 'tag' ? editTag(ed.dataset.id) : editBook(ed.dataset.id); }
   const it = e.target.closest('.ni'); if (!it) return;
   if (it.dataset.t === 'today') { openDay(dkey()); Snd.play('open'); return; }
   ui.sel = { type: it.dataset.t, id: it.dataset.id || null };
@@ -250,7 +251,8 @@ async function editBook(id) {
 function visibleNotes() {
   let list = S.notes;
   if (ui.sel.type === 'folder') list = list.filter(n => n.folderId === ui.sel.id);
-  return [...list].sort((a, b) => b.updated - a.updated);
+  if (ui.sel.type === 'tag') list = list.filter(n => (n.tags || []).includes(ui.sel.id));
+  return [...list].sort((a, b) => (!!b.pinned - !!a.pinned) || b.updated - a.updated);
 }
 function hl(text, q) {
   if (!q) return esc(text);
@@ -269,8 +271,8 @@ function noteItem(n, q) {
   const title = n.secret ? (v ? v.title || 'Senza titolo' : 'Nota segreta') : n.title || 'Senza titolo';
   const sn = n.secret ? (v ? esc(strip(v.html).slice(0, 140)) || '<i>Nessun testo</i>' : 'Contenuto cifrato') : snippet(n, q);
   return `<button class="it${n.id === ui.noteId ? ' on' : ''}${n.secret ? ' sec' : ''}" data-note="${n.id}">
-    <h3>${n.secret ? `<span class="lki">${LOCK}</span>` : ''}${hl(title, n.secret ? '' : q)}</h3><div class="sn">${sn}</div>
-    <div class="dt"><span>${fmtDate(n.updated)}</span>${f ? `<span class="tag">${SV.folder}${esc(f.name)}</span>` : ''}${bks.map(b => `<span class="tag">${SV.book}${esc(b.title)}</span>`).join('')}${n.files.length ? `<span class="tag">${SV.clip}${n.files.length}</span>` : ''}</div></button>`;
+    <h3>${n.pinned ? `<span class="lki pin">${ICX.pin}</span>` : ''}${n.secret ? `<span class="lki">${LOCK}</span>` : ''}${hl(title, n.secret ? '' : q)}</h3><div class="sn">${sn}</div>
+    <div class="dt"><span>${fmtDate(n.updated)}</span>${f ? `<span class="tag">${SV.folder}${esc(f.name)}</span>` : ''}${bks.map(b => `<span class="tag">${SV.book}${esc(b.title)}</span>`).join('')}${n.files.length ? `<span class="tag">${SV.clip}${n.files.length}</span>` : ''}${n.parent && note(n.parent) ? `<span class="tag">↳ ${esc(titleOf(note(n.parent)))}</span>` : ''}${(n.tags || []).slice(0, 3).map(t => `<span class="tag">${ICX.tag}${esc(t)}</span>`).join('')}</div></button>`;
 }
 function contactItem(c, q) {
   const sub = [c.stage && (c.first || c.last) ? c.stage : '', c.email || c.phone].filter(Boolean).join(' · ');
@@ -290,7 +292,7 @@ function animateList(q) {
 }
 function renderList() {
   const q = ui.q.trim().toLowerCase();
-  const head = ui.sel.type === 'contacts' ? 'Contatti' : ui.sel.type === 'all' ? 'Tutte le note' : ui.sel.type === 'folder' ? folder(ui.sel.id)?.name : book(ui.sel.id)?.title;
+  const head = ui.sel.type === 'tag' ? ui.sel.id : ui.sel.type === 'contacts' ? 'Contatti' : ui.sel.type === 'all' ? 'Tutte le note' : ui.sel.type === 'folder' ? folder(ui.sel.id)?.name : book(ui.sel.id)?.title;
   $('#ltitle').textContent = q ? 'Risultati' : head || 'Note';
   $('#newNote').title = $('#newNote').ariaLabel = $('#newNote2').ariaLabel = ui.sel.type === 'book' ? 'Nuovo capitolo' : ui.sel.type === 'contacts' ? 'Nuovo contatto' : 'Nuova nota';
   $('#q').placeholder = ui.sel.type === 'contacts' ? 'Cerca contatti e note' : 'Cerca in note e contatti';
@@ -299,7 +301,7 @@ function renderList() {
   $('#newNote').hidden = $('#newNote2').hidden = !!P?.hideNew;
   if (P) { $('#ltitle').textContent = P.title(); $('#newNote').title = $('#newNote').ariaLabel = P.newLabel || 'Nuova nota'; $('#items').innerHTML = P.list ? P.list() : ''; $('#lockNow').hidden = !Vault.open; $('#lcount').textContent = P.count?.() || ''; P.after?.(); return; }
   if (q) {
-    const hits = S.notes.filter(n => !n.secret && (n.title + ' ' + strip(n.html) + ' ' + n.files.map(f => f.name).join(' ')).toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
+    const hits = S.notes.filter(n => !n.secret && (n.title + ' ' + (n.tags || []).join(' ') + ' ' + strip(n.html) + ' ' + n.files.map(f => f.name).join(' ')).toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
     const bh = S.books.filter(b => b.title.toLowerCase().includes(q));
     const ch = sortC().filter(c => [c.first, c.last, c.stage, c.email, c.phone, c.web, strip(c.html)].join(' ').toLowerCase().includes(q));
     h = ch.map(c => contactItem(c, q)).join('') + bh.map(b => `<button class="it" data-book="${b.id}"><h3>${hl(b.title, q)}</h3><div class="sn">Libro · ${b.chapters.length} capitoli</div></button>`).join('') +
@@ -359,6 +361,7 @@ $('#newNote').addEventListener('click', () => {
     S.contacts.push(c); ui.q = ''; $('#q').value = ''; save(); openContact(c.id, true); Snd.play('create'); setTimeout(() => $('#cFirst').focus(), 60); return;
   }
   const n = { id: uid(), title: '', html: '', folderId: ui.sel.type === 'folder' ? ui.sel.id : null, files: [], created: Date.now(), updated: Date.now() };
+  if (ui.sel.type === 'tag') n.tags = [ui.sel.id];
   S.notes.unshift(n);
   if (ui.sel.type === 'book') book(ui.sel.id).chapters.push(n.id);
   ui.q = ''; $('#q').value = ''; save(); openNote(n.id, true); Snd.play('create'); setTimeout(() => $('#edTitle').focus(), 50);
@@ -446,7 +449,7 @@ function fillEditor(n) {
     else $('#edTitle').value = n.title;
   }
   refreshLinks(ed);
-  ['#edTitle', '#edBooks', '#edFolder', '#edBook', '#edLock', '#edMore'].forEach(x => $(x).hidden = c); if (c) $('#dayBar').hidden = $('#tplStrip').hidden = true;
+  ['#edTitle', '#edBooks', '#edFolder', '#edBook', '#edLock', '#edMore'].forEach(x => $(x).hidden = c); if (c) $('#dayBar').hidden = $('#tplStrip').hidden = $('#edCrumb').hidden = $('#edTags').hidden = true; if (c) $('#edKids').innerHTML = '';
   $('#cHead').hidden = !c;
   ed.dataset.ph = c ? 'Scrivi qui tutto quello che sai su questa persona… # collega una nota, @ un altro contatto' : 'Inizia a scrivere… usa # per collegare una nota e @ per un contatto';
   $('#edFiles').innerHTML = filesHTML(n, true);
@@ -459,6 +462,9 @@ function fillEditor(n) {
   $('#edBook').innerHTML = `<option value="">Aggiungi a libro…</option>` + S.books.filter(b => !inB.includes(b)).map(b => `<option value="${b.id}">${esc(b.title)}</option>`).join('');
   $('#edBooks').innerHTML = inB.map(b => `<span>${SV.book}${esc(b.title)} · cap. ${b.chapters.indexOf(n.id) + 1}<button data-unbook="${b.id}" aria-label="Togli da ${esc(b.title)}">✕</button></span>`).join('');
   $('#edFiles').innerHTML = filesHTML(n, true);
+  const anc = ancestors(meta); $('#edCrumb').hidden = !anc.length; $('#edCrumb').innerHTML = anc.map(a => `<button data-crumb="${a.id}">${esc(titleOf(a))}</button>`).join('<span>›</span>');
+  $('#edTags').hidden = false; $('#edTags').innerHTML = tagsHTML(meta);
+  const ks = kids(meta.id); $('#edKids').innerHTML = (ks.length ? `<h3>Sotto-pagine</h3>` + ks.map(k => `<button data-kid="${k.id}">${SV.doc}${esc(titleOf(k))}</button>`).join('') : '') + `<button class="addkid" data-kid="__new">${SV.plus}Nuova sotto-pagina</button>`;
   $('#tplStrip').hidden = !!strip(n.html) || /<img|<audio/.test(n.html || ''); if (!$('#tplStrip').hidden) $('#tplStrip').innerHTML = '<span>Parti da un modello</span>' + allTpl().slice(0, 4).map(t => `<button class="pill" data-tpl="${t.id}">${esc(t.name)}</button>`).join('') + '<button class="pill" data-tpl="__more">Altri…</button>';
   $('#dayBar').hidden = !meta.day; if (meta.day) $('#dayBar').innerHTML = dayBarHTML(meta.day);
   $('#edBack span').textContent = ui.sel.type === 'book' ? 'Libro' : ui.sel.type === 'journal' ? 'Diario' : 'Note';
@@ -579,7 +585,7 @@ $('#edDel').addEventListener('click', async () => {
     toTrash('contact', contact(ui.contactId)); Snd.play('del'); S.contacts = S.contacts.filter(c => c.id !== ui.contactId); ui.contactId = null; $('#editor').dataset.id = ''; save(); render(); go('list'); return;
   }
   if (await dialog({ title: 'Eliminare la nota?', text: 'Andrà in Eliminati: potrai recuperarla per 30 giorni.', ok: 'Elimina', danger: true }) !== '__ok') return;
-  { const dn = note(ui.noteId); if (dn?.secret && Vault.plain.has(dn.id)) await Vault.persist(dn.id); snap = null; toTrash('note', dn); }
+  { const dn = note(ui.noteId); if (dn?.secret && Vault.plain.has(dn.id)) await Vault.persist(dn.id); snap = null; toTrash('note', dn); kids(dn.id).forEach(k => { if (dn.parent) k.parent = dn.parent; else delete k.parent; }); }
   Snd.play('del'); Vault.plain.delete(ui.noteId); S.notes = S.notes.filter(n => n.id !== ui.noteId); S.books.forEach(b => b.chapters = b.chapters.filter(id => id !== ui.noteId));
   ui.noteId = null; $('#editor').dataset.id = ''; save(); render(); go(ui.sel.type === 'book' ? 'main' : 'list');
 });
@@ -921,7 +927,7 @@ NAVX.diary = item => item('stats', null, ICX.chart, 'Umore e abitudini', '');
 function sheet(title, items) {
   return new Promise(res => {
     const box = $('#sheet'); $('#shTitle').textContent = title || ''; $('#shTitle').hidden = !title;
-    $('#shItems').innerHTML = items.map(it => it.sep ? '<hr>' : `<button data-sh="${esc(it.id)}" class="${it.danger ? 'red' : ''}"${it.off ? ' disabled' : ''}>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</button>`).join('');
+    items = items.filter(Boolean); $('#shItems').innerHTML = items.map(it => it.sep ? '<hr>' : `<button data-sh="${esc(it.id)}" class="${it.danger ? 'red' : ''}"${it.off ? ' disabled' : ''}>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</button>`).join('');
     box.classList.remove('closing'); box.hidden = false; Snd.play('tap');
     const done = v => { box.classList.add('closing'); setTimeout(() => { box.hidden = true; box.classList.remove('closing'); }, 200); box.onclick = null; res(v); };
     box.onclick = e => { const b = e.target.closest('[data-sh]'); if (b) done(b.dataset.sh || null); else if (e.target === box) done(null); };
@@ -1018,6 +1024,40 @@ $('#items').addEventListener('click', async e => {
   save(); render();
 });
 NAVX.end = item => `<div class="grp gap">${item('trash', null, ICX.trash, 'Eliminati', (S.trash || []).length || '')}</div>`;
+
+/* ---------- TAG, FISSATE, SOTTO-PAGINE ---------- */
+ICX.tag = '<svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg>';
+ICX.pin = '<svg viewBox="0 0 24 24"><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/></svg>';
+const allTags = () => { const m = {}; S.notes.forEach(n => (n.tags || []).forEach(t => m[t] = (m[t] || 0) + 1)); return Object.entries(m).sort((a, b) => a[0].localeCompare(b[0], 'it')); };
+const normTag = t => t.trim().replace(/^#+/, '').replace(/\s+/g, ' ').toLowerCase().slice(0, 40);
+function tagsHTML(n) { return (n.tags || []).map(t => `<span class="tg">${ICX.tag}${esc(t)}<button data-untag="${esc(t)}" aria-label="Togli il tag ${esc(t)}">✕</button></span>`).join('') + `<input id="tagIn" class="tagin" placeholder="+ tag" aria-label="Aggiungi un tag" autocomplete="off" list="tagList"><datalist id="tagList">${allTags().map(([t]) => `<option value="${esc(t)}">`).join('')}</datalist>`; }
+function addTag(v) { const n = note(ui.noteId), t = normTag(v); if (!n || !t) return; n.tags ||= []; if (!n.tags.includes(t)) n.tags.push(t); Snd.play('link'); n.updated = Date.now(); save(); $('#edTags').innerHTML = tagsHTML(n); renderNav(); renderList(); $('#tagIn').focus(); }
+$('#edTags').addEventListener('keydown', e => { if (e.target.id === 'tagIn' && (e.key === 'Enter' || e.key === ',')) { e.preventDefault(); addTag(e.target.value); } });
+$('#edTags').addEventListener('change', e => { if (e.target.id === 'tagIn' && e.target.value.trim()) addTag(e.target.value); });
+$('#edTags').addEventListener('click', e => { const b = e.target.closest('[data-untag]'); if (!b) return; const n = note(ui.noteId); n.tags = (n.tags || []).filter(t => t !== b.dataset.untag); Snd.play('tap'); save(); $('#edTags').innerHTML = tagsHTML(n); renderNav(); renderList(); });
+async function editTag(t) {
+  const r = await dialog({ title: 'Tag', input: t, ok: 'Rinomina', del: 'Elimina tag' });
+  if (r === '__del') { if (await dialog({ title: 'Eliminare il tag?', text: 'Le note restano: si toglie solo l’etichetta.', ok: 'Elimina', danger: true }) !== '__ok') return; S.notes.forEach(n => n.tags = (n.tags || []).filter(x => x !== t)); if (ui.sel.id === t) ui.sel = { type: 'all' }; Snd.play('del'); }
+  else if (r) { const nt = normTag(r); S.notes.forEach(n => { if ((n.tags || []).includes(t)) n.tags = [...new Set(n.tags.map(x => x === t ? nt : x))]; }); if (ui.sel.id === t) ui.sel.id = nt; }
+  else return;
+  save(); render();
+}
+const ancestors = n => { const a = []; let p = n && note(n.parent); while (p && a.length < 20 && !a.includes(p)) { a.unshift(p); p = note(p.parent); } return a; };
+const kids = id => S.notes.filter(n => n.parent === id);
+const titleOf = n => n.secret ? (view(n)?.title || 'Nota segreta') : n.title || 'Senza titolo';
+function newSub(parent) { const t = Date.now(), n = { id: uid(), title: '', html: '', folderId: parent.folderId || null, parent: parent.id, files: [], created: t, updated: t }; S.notes.unshift(n); save(); openNote(n.id, true); Snd.play('create'); setTimeout(() => $('#edTitle').focus(), 50); }
+async function moveUnder(n) {
+  const bad = new Set([n.id]); let grow = true; while (grow) { grow = false; S.notes.forEach(x => { if (x.parent && bad.has(x.parent) && !bad.has(x.id)) { bad.add(x.id); grow = true; } }); }
+  const opts = S.notes.filter(x => !bad.has(x.id) && !x.day).slice(0, 40);
+  const r = await sheet('Sposta dentro…', [{ id: '__root', label: 'Nessuna pagina (in primo piano)' }, { sep: 1 }, ...opts.map(x => ({ id: x.id, label: titleOf(x) }))]);
+  if (!r) return; if (r === '__root') delete n.parent; else n.parent = r; save(); render(); Snd.play('move');
+}
+$('#edCrumb').addEventListener('click', e => { const b = e.target.closest('[data-crumb]'); if (b) openNote(b.dataset.crumb); });
+$('#edKids').addEventListener('click', e => { const b = e.target.closest('[data-kid]'); if (!b) return; if (b.dataset.kid === '__new') newSub(note(ui.noteId)); else openNote(b.dataset.kid); });
+MORE.unshift(n => ({ id: 'pin', label: n.pinned ? 'Togli dalle fissate' : 'Fissa in alto' }));
+MORE.push(n => ({ sep: 1 }), n => ({ id: 'sub', label: 'Nuova sotto-pagina' }), n => ({ id: 'move', label: n.parent ? 'Sposta in un’altra pagina…' : 'Sposta dentro una pagina…' }));
+Object.assign(MORE_ACT, { pin: n => { n.pinned = !n.pinned; save(); render(); Snd.play(n.pinned ? 'link' : 'tap'); toast(n.pinned ? 'Fissata in alto' : 'Tolta dalle fissate'); }, sub: newSub, move: moveUnder });
+$('#shItems').addEventListener('click', () => {}, true);
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
