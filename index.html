@@ -64,6 +64,7 @@
 <circle cx="78.5" cy="21.5" r="1.3" fill="url(#sbAu)"/>
 </svg>
     <span>Niktion</span>
+    <button id="openVinyl" class="gear" aria-label="Vinili: la tua musica" title="Vinili"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.5" stroke-dasharray="2 3"/><circle cx="12" cy="12" r="1.6"/></svg></button>
     <button id="openCmd" class="gear" aria-label="Cerca e comandi (⌘K)" title="Cerca e comandi (⌘K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
     <button id="openSet" class="gear" aria-label="Impostazioni" title="Impostazioni"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></button>
   </div>
@@ -224,7 +225,7 @@
     <h3>Suoni</h3>
     <div class="cgrp"><label class="srow"><span>Suoni dell’app</span><input type="checkbox" id="setSound" class="switch"></label>
       <label class="srow"><span>Volume</span><input type="range" id="sndVol" min="0" max="1" step="0.05" aria-label="Volume generale"></label></div>
-    <div class="seg" role="radiogroup" aria-label="Profilo sonoro" style="margin-top:10px"><button role="radio" data-sprof="legno">Legno</button><button role="radio" data-sprof="vetro">Vetro</button><button role="radio" data-sprof="minimal">Minimal</button></div>
+    <p class="foot" style="margin:12px 0 4px">Timbro dei suoni (cambia il suono dei tocchi, non i colori): Legno è secco, Vetro risuona, Minimal è appena udibile.</p><div class="seg" role="radiogroup" aria-label="Profilo sonoro"><button role="radio" data-sprof="legno">Legno</button><button role="radio" data-sprof="vetro">Vetro</button><button role="radio" data-sprof="minimal">Minimal</button></div>
     <div class="cgrp" id="sndCats" style="margin-top:10px"></div>
     <p class="foot">Ogni categoria ha il suo volume: tocca ▶ per ascoltarla. Su iPhone i suoni rispettano l’interruttore silenzioso.</p>
     <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Riduci il movimento</span><input type="checkbox" id="setMotion" class="switch"></label><label class="srow"><span>Testo più grande</span><input type="checkbox" id="setBig" class="switch"></label></div>
@@ -286,6 +287,13 @@
 <input type="file" id="camIn" accept="image/*" capture="environment" hidden>
 
 <button id="focusChip" class="focuschip" hidden aria-label="Timer di concentrazione"><span class="fcring"></span><b id="fcTime">25:00</b></button>
+
+<div id="vinyl" class="vinyl" hidden role="dialog" aria-label="Vinili">
+  <div class="vnh"><span class="vdisc" aria-hidden="true"></span><b>Vinili</b><div class="seg2" role="tablist"><button data-vtab="search" role="tab">Cerca</button><button data-vtab="lib" role="tab">I miei vinili</button></div><button class="lbx sm" id="vnClose" aria-label="Chiudi">✕</button></div>
+  <div id="vnNow" class="vnnow" hidden></div>
+  <div id="vnBody" class="vnbody"></div>
+</div>
+<button id="vinylChip" class="vinylchip" hidden aria-label="Musica in riproduzione"><span class="vdisc spin"></span><b id="vcT"></b></button>
 
 <!-- pannello magie -->
 <aside id="magicPanel" class="mpanel" hidden aria-label="Magie">

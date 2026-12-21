@@ -13,7 +13,7 @@ const strip = h => { const d = document.createElement('div'); d.innerHTML = h ||
 /* ---------- suoni (sintetizzati, nessun file da scaricare) ---------- */
 /* Identità sonora: ogni suono appartiene a una categoria con il suo volume; tre profili timbrici. */
 const SND_CAT = { open: 'ui', tap: 'ui', move: 'ui', close: 'ui', mode: 'ui', start: 'ui', create: 'create', link: 'create', save: 'create', done: 'done', del: 'alert', err: 'alert', remind: 'alert', magic: 'magic' };
-const SND_PROF = { legno: { wave: 'triangle', mul: 1, bell: 0 }, vetro: { wave: 'sine', mul: 1.5, bell: .35 }, minimal: { wave: 'sine', mul: .85, bell: 0, short: .55, soft: .7 } };
+const SND_PROF = { legno: { wave: 'triangle', mul: .75, bell: 0, knock: 1, short: .8 }, vetro: { wave: 'sine', mul: 1.7, bell: .55, short: 2.2, soft: .9 }, minimal: { wave: 'sine', mul: 1.15, bell: 0, short: .35, soft: .55 } };
 const Snd = {
   ctx: null, master: null, on: true, vol: .8, prof: 'legno', cat: { ui: 1, create: 1, done: 1, alert: 1, magic: 1 }, last: {},
   init() {
@@ -27,7 +27,8 @@ const Snd = {
     const t = c.currentTime + (o.delay || 0), g = c.createGain();
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(vol, 0.0002), t + .012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); g.connect(this.master);
     const mk = (fr, gv) => { const osc = c.createOscillator(), og = c.createGain(); osc.type = o.type || P.wave; osc.frequency.setValueAtTime(fr, t); if (o.slide) osc.frequency.exponentialRampToValueAtTime(fr * o.slide, t + dur); og.gain.value = gv; osc.connect(og).connect(g); osc.start(t); osc.stop(t + dur + .03); };
-    mk(f, 1); if (P.bell) mk(f * 2.76, P.bell);
+    mk(f, 1); if (P.bell) { mk(f * 2.76, P.bell); mk(f * 5.4, P.bell * .35); }
+    if (P.knock) { const n = c.createBufferSource(), b = c.createBuffer(1, c.sampleRate * .03, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3); n.buffer = b; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = Math.min(2400, f * 1.6); bp.Q.value = 3; const kg = c.createGain(); kg.gain.value = vol * 6; n.connect(bp).connect(kg).connect(this.master); n.start(t); }
   },
   play(n, force) {
     if (!this.on && !force) return; const cv = this.cat[SND_CAT[n] || 'ui'] ?? 1; if (!cv) return;
@@ -765,8 +766,10 @@ document.addEventListener('keydown', () => Vault.open && Vault.poke(), true);
 const prefs = () => (S.prefs ||= { theme: 'auto', sound: true, lastBackup: null });
 function applyPrefs() {
   const p = prefs(), root = document.documentElement;
-  if (p.theme === 'auto') { if (root.dataset.nkTheme) { delete root.dataset.theme; delete root.dataset.nkTheme; } }
-  else { root.dataset.theme = p.theme; root.dataset.nkTheme = '1'; }
+  if (p.theme === 'auto') { if (root.dataset.nkTheme) { delete root.dataset.theme; delete root.dataset.nkTheme; } root.style.colorScheme = 'light dark'; }
+  else { root.dataset.theme = p.theme; root.dataset.nkTheme = '1'; root.style.colorScheme = p.theme; }
+  { let m = document.querySelector('meta[name=color-scheme]'); if (!m) { m = document.createElement('meta'); m.name = 'color-scheme'; document.head.append(m); } m.content = p.theme === 'auto' ? 'light dark' : p.theme; }
+  void document.body?.offsetHeight;
   Snd.on = p.sound !== false; Snd.vol = p.sndVol ?? .8; Snd.prof = p.sndProf || 'legno'; Snd.cat = { ui: 1, create: 1, done: 1, alert: 1, magic: 1, ...(p.sndCat || {}) }; if (Snd.master) Snd.master.gain.value = Snd.vol;
   fillSoundPrefs?.();
   document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-checked', b.dataset.themeSet === p.theme));
@@ -798,7 +801,7 @@ $('#secPw').addEventListener('click', async () => {
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 $('#bkExport').addEventListener('click', async () => {
   const name = `Niktion-backup-${today()}.json`;
-  const file = new File([JSON.stringify({ app: 'Niktion', format: 1, exported: new Date().toISOString(), data: { ...S, prefs: { ...S.prefs, aiKey: undefined, aiModels: undefined } } })], name, { type: 'application/json' });
+  const file = new File([JSON.stringify({ app: 'Niktion', format: 1, exported: new Date().toISOString(), data: { ...S, prefs: { ...S.prefs, aiKey: undefined, aiModels: undefined, ytKey: undefined, sync: undefined } } })], name, { type: 'application/json' });
   let ok = false;
   try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Backup Niktion' }); ok = true; } }
   catch (e) { if (e.name === 'AbortError') return; }
@@ -1714,7 +1717,7 @@ $('#set').addEventListener('input', e => {
   if (e.target.dataset.scat) { (p.sndCat ||= {})[e.target.dataset.scat] = +e.target.value; Snd.cat[e.target.dataset.scat] = +e.target.value; save(); }
 });
 $('#set').addEventListener('click', e => {
-  const pr = e.target.closest('[data-sprof]'); if (pr) { prefs().sndProf = pr.dataset.sprof; applyPrefs(); save(); Snd.play('create', true); }
+  const pr = e.target.closest('[data-sprof]'); if (pr) { prefs().sndProf = pr.dataset.sprof; applyPrefs(); save(); Snd.last = {}; ['tap', 'create', 'done'].forEach((n, i) => setTimeout(() => Snd.play(n, true), i * 260)); }
   const pv = e.target.closest('[data-sprev]'); if (pv) Snd.play(pv.dataset.sprev, true);
 });
 
@@ -1740,7 +1743,7 @@ const CMDS = [
   { id: 'lock', l: 'Blocca le note segrete', k: 'chiudi', run: () => Vault.lock() },
 ];
 function navTo(type, id = null) { ui.sel = { type, id }; ui.noteId = null; ui.q = ''; $('#q').value = ''; render(); go(PANES[type]?.direct && window.innerWidth <= 760 ? 'main' : 'list'); }
-function setTheme(t) { const de = document.documentElement; if (!reduced()) { de.classList.add('th-fade'); clearTimeout(setTheme.t); setTheme.t = setTimeout(() => de.classList.remove('th-fade'), 450); } prefs().theme = t; applyPrefs(); save(); Snd.play('mode'); }
+function setTheme(t) { prefs().theme = t; applyPrefs(); save(); Snd.play('mode'); }
 let CK = { items: [], i: 0 };
 function ckSearch(q) {
   const ql = q.trim().toLowerCase(), out = [];
@@ -2136,16 +2139,16 @@ const VP = { kind: null, id: null, yt: null, split: false, pdf: null };
 let ytApi = null;
 function loadYTApi() { return ytApi ||= new Promise((res, rej) => { if (window.YT?.Player) return res(); const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { prev?.(); res(); }; const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.onerror = () => { ytApi = null; rej(); }; document.head.append(sc); setTimeout(() => rej(new Error('timeout')), 6000); }); }
 function vpOpen(kind, title) { const v = $('#vplayer'); VP.kind = kind; $('#vpTitle').textContent = title; v.hidden = false; v.classList.remove('min', 'closing'); v.classList.add('pop'); setTimeout(() => v.classList.remove('pop'), 500); $('#vpTs').hidden = kind !== 'yt'; Snd.play('open'); }
-async function playYT(id, title, start = 0) {
+async function playYT(id, title, start = 0, music) {
   if (VP.kind === 'yt' && VP.id === id && VP.yt?.seekTo) { VP.yt.seekTo(start, true); VP.yt.playVideo?.(); $('#vplayer').classList.remove('min'); return; }
-  vpClose(true); VP.id = id; vpOpen('yt', title || 'Video'); $('#vpBody').innerHTML = '<div id="ytFrame"></div>';
-  try { await loadYTApi(); VP.yt = new YT.Player('ytFrame', { host: 'https://www.youtube-nocookie.com', videoId: id, playerVars: { autoplay: 1, start: Math.floor(start), playsinline: 1, rel: 0, modestbranding: 1 } }); }
+  vpClose(true, music); VP.id = id; VP.music = !!music; vpOpen('yt', title || 'Video'); $('#vplayer').classList.toggle('music', !!music); $('#vpBody').innerHTML = '<div id="ytFrame"></div>';
+  try { await loadYTApi(); VP.yt = new YT.Player('ytFrame', { host: 'https://www.youtube-nocookie.com', videoId: id, playerVars: { autoplay: 1, start: Math.floor(start), playsinline: 1, rel: 0, modestbranding: 1 }, events: { onStateChange: ev => { if (ev.data === 0) dispatchEvent(new Event('yt-ended')); } } }); }
   catch (e) { VP.yt = null; $('#vpBody').innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0&start=${Math.floor(start)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="${esc(title || 'Video')}"></iframe>`; $('#vpTs').hidden = true; }
 }
-function vpClose(silent) { const v = $('#vplayer'); try { VP.yt?.destroy?.(); } catch (e) {} VP.yt = null; VP.id = null; VP.pdf = null; $('#vpBody').innerHTML = ''; if (!silent) { v.classList.add('closing'); setTimeout(() => { v.hidden = true; v.classList.remove('closing'); }, 200); Snd.play('close'); } else v.hidden = true; setSplit(false); }
+function vpClose(silent, keepMusic) { if (!keepMusic && VP.music) { VN.cur = null; VN.queue = null; VP.music = false; $('#vplayer').classList.remove('music'); try { vnRender(); } catch (e) {} } const v = $('#vplayer'); try { VP.yt?.destroy?.(); } catch (e) {} VP.yt = null; VP.id = null; VP.pdf = null; $('#vpBody').innerHTML = ''; if (!silent) { v.classList.add('closing'); setTimeout(() => { v.hidden = true; v.classList.remove('closing'); }, 200); Snd.play('close'); } else v.hidden = true; setSplit(false); }
 function setSplit(on) { VP.split = on; const v = $('#vplayer'), m = $('#main'); if (on) { m.prepend(v); m.classList.add('splitmode'); v.removeAttribute('style'); } else { document.body.append(v); m.classList.remove('splitmode'); } $('#vpSplit').classList.toggle('on', on); }
 $('#vpClose').addEventListener('click', () => vpClose());
-$('#vpMin').addEventListener('click', () => { if (VP.split) setSplit(false); $('#vplayer').classList.toggle('min'); Snd.play('tap'); });
+$('#vpMin').addEventListener('click', () => { if (VP.music) { toast('Il video di un brano resta visibile: è una regola di YouTube. Puoi spostarlo e rimpicciolirlo.'); return; } if (VP.split) setSplit(false); $('#vplayer').classList.toggle('min'); Snd.play('tap'); });
 $('#vpSplit').addEventListener('click', () => { setSplit(!VP.split); Snd.play('move'); if (window.innerWidth <= 760 && VP.split) go('main'); });
 $('#vpTs').addEventListener('click', () => {
   const t = VP.yt?.getCurrentTime?.(); if (t == null) { toast('Minuto non disponibile per questo video'); return; }
@@ -2503,10 +2506,89 @@ BLOCK_CMD.dbe = async () => {
 };
 /* telefono: scorri dal bordo sinistro per aprire il menu */
 (() => { let s = null;
-  addEventListener('touchstart', e => { if (innerWidth > 760 || e.touches.length !== 1) { s = null; return; } const t = e.touches[0]; s = t.clientX < 30 && $('#lightbox').hidden ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
-  addEventListener('touchmove', e => { if (!s) return; const t = e.touches[0], dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y); if (dy > 45) s = null; else if (dx > 60) { s = null; if (document.body.dataset.view !== 'side') { Snd.play('move'); go('side'); } } }, { passive: true });
+  const free = el => !el.closest('#ed,.content,.dbscroll,.kan,.heat,.mgal,.gal,input,textarea,select,[contenteditable=true],#vplayer,#vinyl,#rowdlg,#sheet,#dlg');
+  document.addEventListener('touchstart', e => { s = null; if (innerWidth > 760 || e.touches.length !== 1 || !$('#lightbox').hidden || document.body.dataset.view === 'side') return; const t = e.touches[0];
+    if (t.clientX < 44 || free(e.target)) s = { x: t.clientX, y: t.clientY, edge: t.clientX < 44 }; }, { passive: true, capture: true });
+  document.addEventListener('touchmove', e => { if (!s) return; const t = e.touches[0], dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y); if (dy > 40 || dx < -20) { s = null; return; } if (dx > (s.edge ? 50 : 90) && dx > dy * 2) { s = null; Snd.play('move'); go('side'); } }, { passive: true, capture: true });
   addEventListener('touchend', () => s = null, { passive: true });
 })();
+
+/* =====================================================================
+   VINILI — raccolte di brani YouTube, lettore ufficiale sempre visibile
+   ===================================================================== */
+const vinyls = () => (S.vinyls ||= []);
+const VN = { tab: 'search', q: '', res: null, open: null, queue: null, qi: 0, cur: null, loading: false };
+const VCOL = ['#4E2E1E', '#8C5A3C', '#2F4F6F', '#5B3F72', '#2F6B4F', '#9A3B3B', '#B07A2A'];
+function vnShow(on = true) { const v = $('#vinyl'); if (on) { v.hidden = false; v.classList.remove('closing'); v.classList.add('pop'); setTimeout(() => v.classList.remove('pop'), 450); Snd.play('open'); vnRender(); setTimeout(() => $('#vnQ')?.focus(), 80); } else { v.classList.add('closing'); setTimeout(() => { v.hidden = true; v.classList.remove('closing'); }, 200); Snd.play('close'); } }
+$('#openVinyl').addEventListener('click', () => vnShow($('#vinyl').hidden));
+$('#vnClose').addEventListener('click', () => vnShow(false));
+$('#vinylChip').addEventListener('click', () => vnShow(true));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#vinyl').hidden && $('#dlg').hidden && $('#sheet').hidden) vnShow(false); });
+async function ytSearch(q) {
+  const key = prefs().ytKey; if (!key) return null;
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=15&q=${encodeURIComponent(q)}`, { headers: { 'x-goog-api-key': key } });
+  if (!r.ok) throw new Error(r.status === 403 ? 'La chiave non è abilitata per YouTube Data API v3, oppure la quota di oggi è finita.' : r.status === 400 ? 'Chiave non valida.' : 'Ricerca non riuscita (' + r.status + ').');
+  return (await r.json()).items.map(x => ({ id: x.id.videoId, t: x.snippet.title.replace(/&#39;/g, '’').replace(/&quot;/g, '"').replace(/&amp;/g, '&'), ch: x.snippet.channelTitle }));
+}
+const vthumb = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+const trackRow = (t, acts) => `<div class="vtr${VN.cur?.id === t.id ? ' on' : ''}"><button class="vplay" data-vplay="${t.id}" data-t="${esc(t.t)}"><img src="${vthumb(t.id)}" alt="" loading="lazy"><span>▶</span></button><div class="vtx"><b>${esc(t.t)}</b>${t.ch ? `<small>${esc(t.ch)}</small>` : ''}</div>${acts}</div>`;
+function vnRender() {
+  $('#vinyl').querySelectorAll('[data-vtab]').forEach(b => b.setAttribute('aria-selected', b.dataset.vtab === VN.tab));
+  const nw = $('#vnNow'); nw.hidden = !VN.cur; if (VN.cur) { const q = VN.queue; nw.innerHTML = `<span class="vdisc spin"${q ? ` style="--vc:${q.color}"` : ''}></span><div class="vtx"><small>${q ? 'Dal vinile ' + esc(q.name) : 'In riproduzione'}</small><b>${esc(VN.cur.t)}</b></div>${q ? `<button class="round" data-vn="prev" aria-label="Brano precedente">‹</button><button class="round" data-vn="next" aria-label="Brano successivo">›</button>` : ''}<button class="pill solid" data-vadd="${VN.cur.id}" data-t="${esc(VN.cur.t)}">+ Aggiungi a vinile</button>`; }
+  const b = $('#vnBody');
+  if (VN.tab === 'search') {
+    const key = !!prefs().ytKey;
+    b.innerHTML = `<form class="vsearch" id="vnForm"><input id="vnQ" type="search" placeholder="${key ? 'Cerca una canzone su YouTube' : 'Cerca su YouTube o incolla un link'}" value="${esc(VN.q)}" autocomplete="off" enterkeyhint="search"><button class="pill solid">${key ? 'Cerca' : 'Vai'}</button></form>` +
+      (VN.loading ? '<p class="mnote">Cerco…</p>' : VN.err ? `<p class="mnote err">${esc(VN.err)}</p>` : '') +
+      (VN.res ? (VN.res.map(t => trackRow(t, `<button class="pill" data-vadd="${t.id}" data-t="${esc(t.t)}">+ Vinile</button>`)).join('') || '<p class="mnote">Nessun risultato.</p>') : '') +
+      (!key ? `<div class="vhelp"><p>Senza chiave, “Vai” apre la ricerca di YouTube in una nuova scheda: copia il link del brano e incollalo qui sopra, parte subito.</p><p>Per cercare direttamente qui serve una chiave gratuita di Google per <b>YouTube Data API v3</b>. Resta solo su questo dispositivo e non entra nei backup.</p><button class="pill" data-vkey>Inserisci la chiave</button></div>` : `<p class="mnote">Ricerca con la tua chiave YouTube. <button class="wlink inl" data-vkey>Cambia o rimuovi</button></p>`);
+  } else if (!VN.open) {
+    b.innerHTML = `<div class="vgrid">${vinyls().map(v => `<button class="vcard" data-vopen="${v.id}"><span class="vdisc big" style="--vc:${v.color}"></span><b>${esc(v.name)}</b><small>${v.tracks.length} ${v.tracks.length === 1 ? 'brano' : 'brani'}</small></button>`).join('')}<button class="vcard add" data-vnew><span class="vdisc big ghost"></span><b>Nuovo vinile</b><small>Dagli un nome</small></button></div>`;
+  } else {
+    const v = vinyls().find(x => x.id === VN.open); if (!v) { VN.open = null; return vnRender(); }
+    b.innerHTML = `<div class="vhead"><button class="pill" data-vback>‹ Vinili</button><span class="vdisc" style="--vc:${v.color}"></span><h3>${esc(v.name)}</h3><button class="pill solid" data-vplayall="${v.id}"${v.tracks.length ? '' : ' disabled'}>▶ Riproduci</button><button class="pill" data-vshuf="${v.id}"${v.tracks.length > 1 ? '' : ' disabled'}>Casuale</button><button class="pill" data-vedit="${v.id}">⋯</button></div>` +
+      (v.tracks.map((t, i) => trackRow(t, `<button class="round sm" data-vup="${i}" aria-label="Sposta su"${i ? '' : ' disabled'}>↑</button><button class="round sm" data-vrm="${i}" aria-label="Togli dal vinile">✕</button>`)).join('') || '<p class="mnote">Ancora vuoto. Cerca un brano e premi “+ Vinile”.</p>');
+  }
+  const ch = $('#vinylChip'); ch.hidden = !VN.cur; if (VN.cur) $('#vcT').textContent = VN.cur.t;
+}
+function vnPlay(t, queue, qi = 0) {
+  VN.cur = t; VN.queue = queue || null; VN.qi = qi; playYT(t.id, t.t, 0, true); vnRender(); Snd.play('start');
+}
+function vnNext(d = 1) { const q = VN.queue; if (!q?.list?.length) return; VN.qi = (VN.qi + d + q.list.length) % q.list.length; vnPlay(q.list[VN.qi], q, VN.qi); }
+window.addEventListener('yt-ended', () => { if (VN.queue && VN.cur) vnNext(1); });
+async function addToVinyl(id, t) {
+  const r = await sheet('Aggiungi a vinile', [...vinyls().map(v => ({ id: v.id, label: v.name, sub: v.tracks.some(x => x.id === id) ? 'Già dentro' : `${v.tracks.length} brani` })), { sep: 1 }, { id: '__new', label: '+ Nuovo vinile' }]); if (!r) return;
+  let v = vinyls().find(x => x.id === r);
+  if (r === '__new') { const n = await dialog({ title: 'Nome del vinile', input: '', ph: 'Es. Sera, Studio, In macchina', ok: 'Crea' }); if (!n) return; v = { id: uid(), name: n.trim(), color: VCOL[vinyls().length % VCOL.length], tracks: [], created: Date.now(), updated: Date.now() }; vinyls().push(v); }
+  if (v.tracks.some(x => x.id === id)) { toast('Questo brano è già in “' + v.name + '”'); return; }
+  v.tracks.push({ id, t, added: Date.now() }); v.updated = Date.now(); save(); Snd.play('done'); toast(`Aggiunto a “${v.name}”`); vnRender();
+}
+$('#vinyl').addEventListener('submit', async e => {
+  e.preventDefault(); const q = $('#vnQ').value.trim(); if (!q) return; VN.q = q; VN.err = '';
+  const id = ytId(q); if (id) { const t = navigator.onLine ? await ytTitle(id) : 'Brano'; VN.res = [{ id, t }]; vnPlay({ id, t }); return; }
+  if (!prefs().ytKey) { open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q), '_blank', 'noopener'); return; }
+  VN.loading = true; vnRender(); try { VN.res = await ytSearch(q); } catch (x) { VN.err = x.message; VN.res = null; } VN.loading = false; vnRender();
+});
+$('#vinyl').addEventListener('click', async e => {
+  const q = s => e.target.closest(s); let b;
+  if ((b = q('[data-vtab]'))) { VN.tab = b.dataset.vtab; VN.open = null; Snd.play('tap'); vnRender(); }
+  else if ((b = q('[data-vplay]'))) { const v = VN.open && vinyls().find(x => x.id === VN.open), i = v ? v.tracks.findIndex(t => t.id === b.dataset.vplay) : -1; vnPlay({ id: b.dataset.vplay, t: b.dataset.t }, v && i >= 0 ? { id: v.id, name: v.name, color: v.color, list: [...v.tracks] } : VN.queue, i >= 0 ? i : 0); if (!v) VN.queue = null; }
+  else if ((b = q('[data-vadd]'))) addToVinyl(b.dataset.vadd, b.dataset.t);
+  else if ((b = q('[data-vn]'))) vnNext(b.dataset.vn === 'next' ? 1 : -1);
+  else if ((b = q('[data-vopen]'))) { VN.open = b.dataset.vopen; Snd.play('open'); vnRender(); }
+  else if (q('[data-vback]')) { VN.open = null; Snd.play('close'); vnRender(); }
+  else if (q('[data-vnew]')) { const n = await dialog({ title: 'Nuovo vinile', input: '', ph: 'Es. Sera, Studio, In macchina', ok: 'Crea' }); if (!n) return; const v = { id: uid(), name: n.trim(), color: VCOL[vinyls().length % VCOL.length], tracks: [], created: Date.now(), updated: Date.now() }; vinyls().push(v); save(); Snd.play('create'); VN.open = v.id; vnRender(); }
+  else if ((b = q('[data-vplayall],[data-vshuf]'))) { const v = vinyls().find(x => x.id === (b.dataset.vplayall || b.dataset.vshuf)); let list = [...v.tracks]; if (b.dataset.vshuf) list = list.map(x => [Math.random(), x]).sort((a, c) => a[0] - c[0]).map(x => x[1]); vnPlay(list[0], { id: v.id, name: v.name, color: v.color, list }, 0); }
+  else if ((b = q('[data-vup]'))) { const v = vinyls().find(x => x.id === VN.open), i = +b.dataset.vup; [v.tracks[i - 1], v.tracks[i]] = [v.tracks[i], v.tracks[i - 1]]; v.updated = Date.now(); save(); Snd.play('move'); vnRender(); }
+  else if ((b = q('[data-vrm]'))) { const v = vinyls().find(x => x.id === VN.open), i = +b.dataset.vrm, t = v.tracks.splice(i, 1)[0]; v.updated = Date.now(); save(); Snd.play('del'); vnRender(); toast('Brano tolto', { l: 'Annulla', run: () => { v.tracks.splice(i, 0, t); save(); vnRender(); } }); }
+  else if ((b = q('[data-vedit]'))) { const v = vinyls().find(x => x.id === b.dataset.vedit), a = await sheet(v.name, [{ id: 'ren', label: 'Rinomina' }, { id: 'col', label: 'Cambia colore' }, { id: 'del', label: 'Elimina vinile', danger: 1 }]);
+    if (a === 'ren') { const n = await dialog({ title: 'Rinomina', input: v.name, ok: 'Salva' }); if (n) v.name = n.trim(); }
+    else if (a === 'col') v.color = VCOL[(VCOL.indexOf(v.color) + 1) % VCOL.length];
+    else if (a === 'del') { if (await dialog({ title: `Eliminare “${v.name}”?`, text: `${v.tracks.length} brani escono dal vinile. I video restano su YouTube.`, ok: 'Elimina', danger: true }) !== '__ok') return; S.vinyls = vinyls().filter(x => x !== v); VN.open = null; Snd.play('del'); }
+    else return; v.updated = Date.now(); save(); vnRender(); }
+  else if (q('[data-vkey]')) { const k = await dialog({ title: 'Chiave YouTube Data API v3', text: 'Creala gratis su console.cloud.google.com: nuovo progetto → abilita “YouTube Data API v3” → Credenziali → Crea chiave API. Ogni ricerca usa una piccola parte della quota gratuita giornaliera. Lascia vuoto per rimuoverla.', input: prefs().ytKey || '', password: true, ok: 'Salva' }); if (k == null) return; if (k.trim()) prefs().ytKey = k.trim(); else delete prefs().ytKey; save(); Snd.play('tap'); vnRender(); }
+});
+CMDS.push({ id: 'vinyl', l: 'Vinili: musica', k: 'musica canzoni youtube vinile playlist', run: () => vnShow(true) });
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
@@ -2935,6 +3017,10 @@ function render() { dropLeft(); document.body.dataset.sel = ui.sel.type; renderN
   render();
   const az = new URLSearchParams(location.search).get('azione');
   if (az) { history.replaceState(null, '', location.pathname); ({ oggi: () => openDay(dkey()), nota: () => CMDS[0].run(), cerca: () => openCmd(), memo: () => CMDS[7].run(), promemoria: () => newReminder(), idea: () => setTimeout(() => $('[data-hcap] textarea')?.focus(), 200) })[az]?.(); } checkReminders();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {} }
+  if ('serviceWorker' in navigator && location.protocol === 'https:') { try {
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').then(reg => { addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); }).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) toast('È pronta una nuova versione di Niktion', { l: 'Aggiorna', run: () => { try { DB.put('state', S); } catch (e) {} setTimeout(() => location.reload(), 300); } }); });
+  } catch (e) {} }
 })();
 }
