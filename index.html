@@ -134,6 +134,7 @@
         <svg viewBox="0 0 24 24"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7-7L13 4.5a3.3 3.3 0 014.7 4.7l-7.8 7.8a1.7 1.7 0 01-2.4-2.4l7.1-7.1"/></svg>
         <input type="file" id="tbFile" multiple hidden>
       </label>
+      <button id="tbMic" title="Registra un memo vocale" aria-label="Registra un memo vocale"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
     </div>
 
     <div class="paper">
@@ -251,6 +252,8 @@
 </div>
 <input type="file" id="docIn" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
 
+<div id="recBar" class="recbar" hidden role="status"><span class="recdot"></span><b id="recTime">0:00</b><span>Registrazione…</span><button id="recCancel" class="pill">Annulla</button><button id="recStop" class="pill solid">Fine</button></div>
+<input type="file" id="photoIn" accept="image/*" hidden>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <!-- scheda riga database -->

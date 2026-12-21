@@ -728,3 +728,16 @@ aside.callout>p{margin:0}
 .rem.done .rtx b{color:var(--label-2);text-decoration:line-through}
 .rem .mv svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8}
 .rem.bd{padding-left:10px}
+
+/* ===== Memo vocali e foto del giorno ===== */
+.content figure.memo,.cbody figure.memo{margin:.7em 0;background:var(--bg-2);border-radius:14px;padding:10px 12px;display:grid;gap:4px;max-width:420px}
+figure.memo audio{width:100%;height:40px}
+figure.memo figcaption{font:12px var(--sf);color:var(--label-2)}
+.recbar{position:fixed;left:50%;bottom:calc(20px + var(--sab));transform:translateX(-50%);z-index:70;display:flex;align-items:center;gap:10px;background:var(--cell-2);border-radius:999px;padding:8px 8px 8px 16px;box-shadow:0 10px 30px rgba(0,0,0,.25),0 0 0 .5px var(--sep);font-family:var(--sf);animation:toastIn .45s var(--bounce)}
+.recbar b{font-variant-numeric:tabular-nums}
+.recbar span:not(.recdot){font-size:13px;color:var(--label-2)}
+.recdot{width:12px;height:12px;border-radius:50%;background:#FF3B30;animation:rec 1.2s ease-in-out infinite}
+@keyframes rec{50%{opacity:.3;transform:scale(.8)}}
+.dphoto{width:120px;height:90px;object-fit:cover;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,.15)}
+.dpb{display:flex;flex-direction:column;gap:6px}
+.dpb .pill{min-height:30px;font-size:13px}

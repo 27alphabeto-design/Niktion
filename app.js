@@ -647,7 +647,7 @@ $('#tbFile').addEventListener('change', async e => {
   for (const f of e.target.files) {
     if (f.size > 25e6) { await dialog({ title: 'File troppo grande', text: `“${f.name}” supera 25 MB.`, ok: 'Ok', noCancel: true }); continue; }
     const data = await readFile(f); if (!data) continue;
-    if (f.type.startsWith('image/') && f.size < 8e6) exec('insertHTML', `<img src="${data}" alt="${esc(f.name)}">`);
+    if (f.type.startsWith('image/') && f.size < 25e6 && !/gif|svg/.test(f.type)) exec('insertHTML', `<img src="${f.size > 400e3 ? await resizeImage(f).catch(() => data) : data}" alt="${esc(f.name)}">`);
     else n.files.push({ id: uid(), name: f.name, type: f.type, size: f.size, data });
   }
   e.target.value = ''; n.html = ed.innerHTML; touch(); fillEditor(n);
@@ -840,7 +840,7 @@ function calHTML() {
   let c = '<span></span>'.repeat(off);
   for (let d = 1; d <= n; d++) {
     const k = `${ui.calMonth}-${String(d).padStart(2, '0')}`, has = S.notes.some(x => x.day === k), info = (S.days || {})[k] || {}, mood = info.mood;
-    c += `<button class="cd${has ? ' has' : ''}${k === t ? ' td' : ''}${k === cd ? ' sel' : ''}${info.thumb ? ' ph' : ''}" data-day="${k}"${mood ? ` style="--m:${MOODS[mood - 1].c}"` : ''}${info.thumb ? ` style="background-image:url(${info.thumb})"` : ''} aria-label="${d}${has ? ', scritto' : ''}${mood ? ', umore ' + MOODS[mood - 1].l : ''}"><span>${d}</span>${mood ? '<i class="md"></i>' : has ? '<i></i>' : ''}</button>`;
+    c += `<button class="cd${has ? ' has' : ''}${k === t ? ' td' : ''}${k === cd ? ' sel' : ''}${info.thumb ? ' ph' : ''}" data-day="${k}"${mood || info.thumb ? ` style="${mood ? `--m:${MOODS[mood - 1].c};` : ''}${info.thumb ? `background-image:url(${info.thumb})` : ''}"` : ''} aria-label="${d}${has ? ', scritto' : ''}${mood ? ', umore ' + MOODS[mood - 1].l : ''}"><span>${d}</span>${mood ? '<i class="md"></i>' : has ? '<i></i>' : ''}</button>`;
   }
   return `<div class="cal"><div class="calh"><button class="mv" data-cal="-1" aria-label="Mese precedente">${ICX.left}</button><b>${cap(first.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }))}</b><button class="mv" data-cal="1" aria-label="Mese successivo">${ICX.right}</button></div>
     <div class="calw">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span>${x}</span>`).join('')}</div><div class="calg">${c}</div>
@@ -874,6 +874,7 @@ const dayInfo = (k, mk) => { S.days ||= {}; return S.days[k] || (mk ? (S.days[k]
 function dayBarHTML(k) {
   const d = dayInfo(k), hb = d.habits || {};
   return `<div class="dbrow"><span class="dbl">Umore</span><div class="moods">${MOODS.map((m, i) => `<button class="mood${d.mood === i + 1 ? ' on' : ''}" data-mood="${i + 1}" aria-pressed="${d.mood === i + 1}" title="${m.l}" aria-label="Umore: ${m.l}">${face(i)}</button>`).join('')}</div>${d.mood ? `<span class="mlbl">${MOODS[d.mood - 1].l}</span>` : ''}</div>
+    ${photoRow(k)}
     <div class="dbrow"><span class="dbl">Abitudini</span><div class="habs">${(S.habits || []).map(h => `<button class="hab${hb[h.id] ? ' on' : ''}" data-hab="${h.id}" aria-pressed="${!!hb[h.id]}">${hb[h.id] ? '✓ ' : ''}${esc(h.name)}</button>`).join('')}<button class="hab add" data-hab="__manage" aria-label="Gestisci abitudini">${SV.plus}</button></div></div>`;
 }
 $('#dayBar').addEventListener('click', e => {
@@ -1416,6 +1417,52 @@ setInterval(checkReminders, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
 MORE.push(n => ({ id: 'rem', label: 'Aggiungi un promemoria…' }));
 MORE_ACT.rem = n => newReminder(n);
+
+/* ---------- IMMAGINI LEGGERE ---------- */
+function resizeImage(file, max = 1600, q = 0.82) {
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', q)); };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Immagine non leggibile')); }; im.src = u; });
+}
+
+/* ---------- MEMO VOCALI ---------- */
+const REC = { mr: null, chunks: [], t0: 0, timer: null, cancel: false, stream: null };
+$('#tbMic').addEventListener('mousedown', e => e.preventDefault());
+$('#tbMic').addEventListener('click', async () => {
+  if (REC.mr) return; if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast('Questo browser non può registrare audio'); return; }
+  try { REC.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { Snd.play('err'); toast(e.name === 'NotAllowedError' ? 'Permesso microfono negato: abilitalo nelle impostazioni del browser' : 'Microfono non disponibile qui'); return; }
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
+  REC.mr = new MediaRecorder(REC.stream, type ? { mimeType: type, audioBitsPerSecond: 64000 } : {}); REC.chunks = []; REC.cancel = false; REC.t0 = Date.now();
+  REC.mr.ondataavailable = e => e.data.size && REC.chunks.push(e.data);
+  REC.mr.onstop = async () => {
+    REC.stream.getTracks().forEach(t => t.stop()); clearInterval(REC.timer); $('#recBar').hidden = true; const secs = Math.round((Date.now() - REC.t0) / 1000); REC.mr = null;
+    if (REC.cancel || !REC.chunks.length) return;
+    const blob = new Blob(REC.chunks, { type: REC.chunks[0].type || type || 'audio/mp4' });
+    const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+    const len = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    restore(); placeBlock(`<figure class="memo" contenteditable="false"><audio controls preload="metadata" src="${url}"></audio><figcaption>Memo vocale · ${len} · ${new Date().toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</figcaption></figure>`);
+    Snd.play('done');
+  };
+  REC.mr.start(1000); $('#recBar').hidden = false; Snd.play('tap');
+  REC.timer = setInterval(() => { const s = Math.round((Date.now() - REC.t0) / 1000); $('#recTime').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (s >= 600) REC.mr?.stop(); }, 500);
+});
+$('#recStop').addEventListener('click', () => REC.mr?.stop());
+$('#recCancel').addEventListener('click', () => { REC.cancel = true; REC.mr?.stop(); Snd.play('tap'); });
+
+/* ---------- FOTO DEL GIORNO ---------- */
+function photoRow(k) { const d = dayInfo(k); return `<div class="dbrow"><span class="dbl">Foto</span>${d.photo ? `<img class="dphoto" src="${d.photo}" alt="Foto del giorno"><div class="dpb"><button class="pill" data-photo="set">Cambia</button><button class="pill" data-photo="del">Togli</button></div>` : '<button class="pill" data-photo="set">+ Foto del giorno</button>'}</div>`; }
+$('#dayBar').addEventListener('click', async e => {
+  const b = e.target.closest('[data-photo]'); if (!b) return; const k = note(ui.noteId)?.day; if (!k) return;
+  if (b.dataset.photo === 'set') { $('#photoIn').click(); return; }
+  if (await dialog({ title: 'Togliere la foto del giorno?', ok: 'Togli', danger: true }) !== '__ok') return;
+  const d = dayInfo(k, true); delete d.photo; delete d.thumb; save(); Snd.play('del'); $('#dayBar').innerHTML = dayBarHTML(k); renderList();
+});
+$('#photoIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; const k = note(ui.noteId)?.day; if (!f || !k) return;
+  try { const d = dayInfo(k, true); d.photo = await resizeImage(f, 1600, 0.82); d.thumb = await resizeImage(f, 120, 0.7); save(); Snd.play('done'); $('#dayBar').innerHTML = dayBarHTML(k); $('#dayBar .dphoto')?.classList.add('pop'); renderList(); }
+  catch (x) { Snd.play('err'); toast(x.message); }
+});
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
