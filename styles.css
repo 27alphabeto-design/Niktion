@@ -1082,3 +1082,4 @@ a.lk.dbl{background:var(--fill);border-radius:6px;padding:0 6px}
 .srow input.switch:checked{background:var(--tint-fill)}
 .brand{gap:6px}.brand>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (min-width:761px){.brand{font-size:20px}.brand .gear{width:30px;height:30px}.brand .gear+.gear{margin-left:-4px}}
+@media (min-width:761px){.brand{gap:4px;padding-inline:6px}.brand>svg:first-child{width:26px;height:26px}.brand .gear{width:28px;height:28px}.brand .gear svg{width:18px!important;height:18px!important}.brand>span{margin-left:4px}}
