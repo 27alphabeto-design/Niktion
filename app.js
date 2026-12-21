@@ -3137,7 +3137,7 @@ function render() { dropLeft(); document.body.dataset.sel = ui.sel.type; renderN
   if (!S.contacts) S.contacts = S.sample ? sampleContacts() : [];
   S.trash = (S.trash || []).filter(x => Date.now() - x.at < 30 * 864e5);
   S.days ||= {}; S.habits ||= [{ id: uid(), name: 'Movimento' }, { id: uid(), name: 'Lettura' }, { id: uid(), name: 'Dormito bene' }];
-  applyPrefs(); applyA11y(); AMB.vol = prefs().ambVol ?? .5; migrateV31(); setTimeout(() => syncNow('open'), 1200);
+  applyPrefs(); applyA11y(); AMB.vol = prefs().ambVol ?? .5; migrateV31(); applyA11y(); setTimeout(() => syncNow('open'), 1200);
   try { navigator.storage?.persist?.(); } catch (e) {}
   ui.sel = { type: 'home', id: null }; if (window.innerWidth <= 760) document.body.dataset.view = 'main';
   render();

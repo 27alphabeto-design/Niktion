@@ -1077,3 +1077,8 @@ a.lk.dbl{background:var(--fill);border-radius:6px;padding:0 6px}
 .vplayer.music #vpMin{display:none}
 .synbox{padding:12px 14px}.synst{margin:0 0 10px;font:14px var(--sf);color:var(--label-2)}.synst.err{color:#C0392B}
 .syncbtn{display:flex;flex-wrap:wrap;gap:6px}
+/* interruttori nelle righe delle impostazioni e intestazione stretta */
+.srow input.switch{flex:none;max-width:none;width:51px;background:light-dark(#E9E9EB,#39393D)}
+.srow input.switch:checked{background:var(--tint-fill)}
+.brand{gap:6px}.brand>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (min-width:761px){.brand{font-size:20px}.brand .gear{width:30px;height:30px}.brand .gear+.gear{margin-left:-4px}}
