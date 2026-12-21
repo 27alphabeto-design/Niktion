@@ -27,6 +27,18 @@ Per aggiornarla basta sostituire i file in questo repository: l'app installata s
 
 Cifrate sul dispositivo con AES-256-GCM; la chiave deriva dalla password con PBKDF2-SHA256 (600.000 iterazioni). La password non viene mai salvata: se la perdi, le note segrete non si recuperano. Si bloccano uscendo dall'app o dopo 5 minuti.
 
+## Magie dei libri
+
+Ogni libro può avere una o più "magie", scelte alla creazione o dal pulsante con la bacchetta:
+
+- **Flash card**: ogni capitolo è una carta (titolo davanti, contenuto dietro; un'intestazione all'inizio diventa la descrizione). Si girano con un tocco, si scorrono, si mescolano e si segnano come sapute.
+- **Assistente AI**: domande sul libro con Google Gemini (chiave gratuita in Impostazioni), con link che portano al passaggio citato. Senza chiave funziona in modalità base (ricerca e riassunto semplice). Importa Word (.docx) e PDF come capitoli, con testo e immagini.
+- **Quiz**: domande a scelta multipla generate dai capitoli, con punteggio.
+- **Ascolta**: lettura ad alta voce con la voce del dispositivo e velocità regolabile.
+- **Segnalibro**: ricorda dove eri, segna i capitoli letti e stima il tempo che manca.
+
+I convertitori in `vendor/` sono pdf.js (Mozilla, licenza Apache 2.0) e mammoth.js (licenza BSD-2), con le rispettive licenze.
+
 ## Backup
 
 Impostazioni (ingranaggio) → *Esporta backup* salva un file con note, libri, contatti e allegati. *Importa backup* lo ripristina, unendolo o sostituendo tutto.

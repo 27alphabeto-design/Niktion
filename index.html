@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Niktion</title>
-<meta name="claude:search" content="Niktion è un'app per prendere appunti in stile Note di Apple, con cartelle per dividere le note, ricerca, file allegati e testo formattato con cinque font, titoli, allineamento e colori. Le note si possono raccogliere in libri, letti come un unico documento in cui ogni nota è un capitolo da riordinare. Include note segrete cifrate con password, backup, suoni, modalità giorno e notte e una rubrica di contatti da menzionare con @ e collegamenti tra note con #. Ha uno stile Apple con un marrone tabacco-cioccolato ed è installabile su iPhone e Mac.">
+<meta name="claude:search" content="Niktion è un'app per prendere appunti in stile Note di Apple, con cartelle per dividere le note, ricerca, file allegati e testo formattato con cinque font, titoli, allineamento e colori. Le note si possono raccogliere in libri, letti come un unico documento in cui ogni nota è un capitolo da riordinare. Include magie per i libri (flash card, quiz, assistente AI con Word e PDF, lettura ad alta voce, segnalibro), note segrete cifrate con password, backup, suoni, modalità giorno e notte e una rubrica di contatti da menzionare con @ e collegamenti tra note con #. Ha uno stile Apple con un marrone tabacco-cioccolato ed è installabile su iPhone e Mac.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4E2E1E">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,7 +180,7 @@
   <section id="reader" hidden>
     <div class="ebar glassy">
       <button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Capitoli</button>
-      <span></span>
+      <div id="bkTabs" class="btabs" role="tablist" aria-label="Modalità del libro"></div>
       <div class="emeta">
         <button id="bkCopy" class="pill">Copia Testo</button>
         <button id="bkAdd" class="pill solid">+ Capitolo</button>
@@ -212,6 +212,14 @@
       <button class="srow act" id="secPw">Cambia password</button>
     </div>
     <p class="foot" id="secInfo"></p>
+    <h3>Assistente AI</h3>
+    <div class="cgrp">
+      <label class="srow"><span>Chiave Gemini</span><input id="aiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla la chiave"></label>
+      <label class="srow" id="aiModelRow"><span>Modello</span><select id="aiModel"></select></label>
+      <button class="srow act" id="aiSave">Salva e verifica</button>
+      <button class="srow act red" id="aiDel">Rimuovi chiave</button>
+    </div>
+    <p class="foot">La chiave è gratuita: la crei su <a href="https://aistudio.google.com/" target="_blank" rel="noopener">aistudio.google.com</a> con “Get API key”. Resta solo su questo dispositivo e non entra nei backup. Con il piano gratuito Google può usare i testi inviati per migliorare i suoi servizi: le note segrete non vengono mai inviate.</p>
     <h3>Backup</h3>
     <div class="cgrp">
       <button class="srow act" id="bkExport">Esporta backup</button>
@@ -220,6 +228,16 @@
     <p class="foot" id="bkInfo"></p>
   </div>
 </div>
+
+<!-- magie del libro -->
+<div id="mg" class="dlg" hidden>
+  <div class="sbox" role="dialog" aria-modal="true" aria-labelledby="mgT">
+    <header><span></span><h2 id="mgT">Magie del libro</h2><button id="mgDone" class="done">Fine</button></header>
+    <p class="foot">Scegli cosa può fare questo libro. Puoi cambiarle quando vuoi.</p>
+    <div id="mgList" class="mglist"></div>
+  </div>
+</div>
+<input type="file" id="docIn" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 

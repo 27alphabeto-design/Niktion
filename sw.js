@@ -1,5 +1,5 @@
 /* Service worker: fa funzionare Niktion anche senza connessione */
-const CACHE = 'niktion-v4';
+const CACHE = 'niktion-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'logo.svg'];
 
 self.addEventListener('install', e => {
@@ -12,8 +12,8 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
     caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
-      // memorizza anche i font scaricati da Google Fonts
-      if (res.ok && /fonts\.(googleapis|gstatic)\.com/.test(e.request.url)) {
+      // memorizza anche i font e i convertitori Word/PDF dopo il primo uso
+      if (res.ok && (/fonts\.(googleapis|gstatic)\.com/.test(e.request.url) || /\/vendor\//.test(e.request.url))) {
         const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy));
       }
       return res;

@@ -203,7 +203,7 @@ $('#nav').addEventListener('click', async e => {
   if (ed) { e.stopPropagation(); return ed.dataset.edit === 'folder' ? editFolder(ed.dataset.id) : editBook(ed.dataset.id); }
   const it = e.target.closest('.ni'); if (!it) return;
   ui.sel = { type: it.dataset.t, id: it.dataset.id || null };
-  ui.noteId = null; ui.q = ''; $('#q').value = '';
+  ui.noteId = null; ui.q = ''; $('#q').value = ''; ui.bookTab = 'read';
   if (window.innerWidth > 760) {
     if (ui.sel.type === 'contacts') ui.contactId = sortC()[0]?.id || null;
     else if (ui.sel.type !== 'book') { const first = visibleNotes()[0]; ui.noteId = first ? first.id : null; }
@@ -228,8 +228,9 @@ async function editFolder(id) {
 }
 async function newBook() {
   const t = await dialog({ title: 'Nuovo libro', text: 'Un libro raccoglie più note: ognuna diventa un capitolo.', input: '', ph: 'Titolo del libro', ok: 'Crea' });
-  if (!t) return; const b = { id: uid(), title: t.trim(), chapters: [] }; S.books.push(b);
-  ui.sel = { type: 'book', id: b.id }; ui.noteId = null; Snd.play('create'); save(); render(); go('list');
+  if (!t) return; const b = { id: uid(), title: t.trim(), chapters: [], magic: [] }; S.books.push(b);
+  ui.sel = { type: 'book', id: b.id }; ui.noteId = null; ui.bookTab = 'read'; Snd.play('create'); save(); render(); go('list');
+  await pickMagic(b); render();
 }
 async function editBook(id) {
   const b = book(id); const r = await dialog({ title: 'Libro', input: b.title, ok: 'Salva', del: 'Elimina libro' });
@@ -380,8 +381,15 @@ function renderMain() {
 /* --- lettura libro: un file unico, ogni nota è un capitolo --- */
 function renderBook() {
   const b = book(ui.sel.id); if (!b) return;
+  b.magic ||= []; if (ui.bookTab !== 'read' && !b.magic.includes(ui.bookTab)) ui.bookTab = 'read';
+  renderTabs(b);
+  if (ui.bookTab !== 'read') { readObs?.disconnect(); MAGIC_RENDER[ui.bookTab](b); return; }
+  renderBookRead(b);
+  trackReading(b);
+}
+function renderBookRead(b) {
   const chs = b.chapters.map(note).filter(Boolean).map(n => n.secret ? (view(n) || { id: n.id, title: 'Capitolo segreto', html: '<p class="lockedp">Questo capitolo è cifrato. Aprilo e inserisci la password per leggerlo.</p>', files: [] }) : n);
-  $('#book').innerHTML = `<div class="cover"><small>Libro · ${chs.length} capitoli</small><h1>${esc(b.title)}</h1><button id="bkRename">Rinomina</button></div>` +
+  $('#book').innerHTML = `<div class="cover"><small>Libro · ${chs.length} capitoli</small><h1>${esc(b.title)}</h1><div class="cvb"><button id="bkRename">Rinomina</button><button id="bkMagic">${b.magic.length ? 'Magie · ' + b.magic.length : 'Aggiungi magie'}</button></div>${b.magic.length ? `<p class="cvm">${b.magic.map(id => esc(magia(id).name)).join(' · ')}</p>` : ''}</div>` +
     (chs.length ? `<nav class="toc"><h3>Indice</h3><ol>${chs.map(n => `<li><button data-jump="${n.id}">${esc(n.title || 'Senza titolo')}</button></li>`).join('')}</ol></nav>` +
       chs.map((n, i) => `<article class="chapter pop" style="animation-delay:${Math.min(i, 6) * 60 + 120}ms" id="c-${n.id}"><div class="lbl">Capitolo ${i + 1}</div><h2 class="ct">${esc(n.title || 'Senza titolo')}</h2><div class="cbody">${n.html}</div>${filesHTML(n, false)}<button class="edit" data-editch="${n.id}">✎ Modifica capitolo</button></article>`).join('')
       : '<p class="hint">Ancora nessun capitolo. Premi “+ Capitolo”.</p>');
@@ -391,14 +399,16 @@ $('#book').addEventListener('click', e => {
   const j = e.target.closest('[data-jump]'); if (j) document.getElementById('c-' + j.dataset.jump)?.scrollIntoView({ behavior: 'smooth' });
   const ed = e.target.closest('[data-editch]'); if (ed) openNote(ed.dataset.editch);
   if (e.target.closest('#bkRename')) editBook(ui.sel.id);
+  if (e.target.closest('#bkMagic')) { const b = book(ui.sel.id); pickMagic(b).then(() => renderBook()); }
   const l = e.target.closest('[data-ln],[data-lc]'); if (l) { e.preventDefault(); follow(l); }
 });
 $('#bkAdd').addEventListener('click', async () => {
   const b = book(ui.sel.id);
-  const opts = [['__new', '+ Nuova nota vuota'], ...S.notes.filter(n => !b.chapters.includes(n.id)).map(n => [n.id, n.title || 'Senza titolo'])];
+  const opts = [['__new', '+ Nuova nota vuota'], ['__doc', '+ Importa Word o PDF…'], ...S.notes.filter(n => !b.chapters.includes(n.id)).map(n => [n.id, n.title || 'Senza titolo'])];
   const r = await dialog({ title: 'Aggiungi capitolo', text: 'Scegli una nota esistente o creane una nuova.', select: opts, ok: 'Aggiungi' });
   if (!r) return;
   if (r === '__new') { $('#newNote').click(); return; }
+  if (r === '__doc') { $('#docIn').click(); return; }
   b.chapters.push(r); Snd.play('create'); save(); render();
 });
 $('#bkCopy').addEventListener('click', async () => {
@@ -706,7 +716,7 @@ function applyPrefs() {
   $('#bkInfo').textContent = p.lastBackup ? 'Ultimo backup: ' + new Date(p.lastBackup).toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Nessun backup ancora. Salva il file su iCloud Drive o in un posto sicuro.';
 }
 const setBox = $('#set');
-function openSettings() { applyPrefs(); setBox.classList.remove('closing'); setBox.hidden = false; Snd.play('tap'); setTimeout(() => $('#setClose').focus(), 40); }
+function openSettings() { applyPrefs(); fillAiPrefs(); setBox.classList.remove('closing'); setBox.hidden = false; Snd.play('tap'); setTimeout(() => $('#setClose').focus(), 40); }
 function closeSettings() { setBox.classList.add('closing'); setTimeout(() => { setBox.hidden = true; setBox.classList.remove('closing'); }, 190); }
 $('#openSet').addEventListener('click', openSettings);
 $('#setClose').addEventListener('click', closeSettings);
@@ -728,7 +738,7 @@ $('#secPw').addEventListener('click', async () => {
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 $('#bkExport').addEventListener('click', async () => {
   const name = `Niktion-backup-${today()}.json`;
-  const file = new File([JSON.stringify({ app: 'Niktion', format: 1, exported: new Date().toISOString(), data: S })], name, { type: 'application/json' });
+  const file = new File([JSON.stringify({ app: 'Niktion', format: 1, exported: new Date().toISOString(), data: { ...S, prefs: { ...S.prefs, aiKey: undefined, aiModels: undefined } } })], name, { type: 'application/json' });
   let ok = false;
   try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Backup Niktion' }); ok = true; } }
   catch (e) { if (e.name === 'AbortError') return; }
@@ -762,6 +772,415 @@ $('#bkImport').addEventListener('change', async e => {
 /* tocco sull'animazione di apertura per saltarla */
 $('#splash').addEventListener('click', () => $('#splash').classList.add('skip'));
 $('#splash').addEventListener('animationend', e => { if (e.animationName === 'spOut') $('#splash').remove(); });
+
+/* =====================================================================
+   MAGIE DEI LIBRI: flash card, quiz, assistente AI, ascolta, segnalibro
+   ===================================================================== */
+const MAGIE = [
+  { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
+    icon: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="15" rx="2"/><path d="M8 3h11a2 2 0 012 2v12"/></svg>' },
+  { id: 'ai', name: 'Assistente AI', desc: 'Domande sul libro: riassunti, punti chiave e link diretti al passaggio giusto. Puoi importare Word e PDF.',
+    icon: '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>' },
+  { id: 'quiz', name: 'Quiz', desc: 'Domande a scelta multipla create dai tuoi capitoli, con punteggio. Ottimo per verificare cosa ricordi.',
+    icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01"/></svg>' },
+  { id: 'voice', name: 'Ascolta', desc: 'Il libro letto ad alta voce, capitolo per capitolo, con velocità regolabile. Per ripassare camminando o in viaggio.',
+    icon: '<svg viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>' },
+  { id: 'progress', name: 'Segnalibro', desc: 'Ricorda dove eri arrivata, segna i capitoli letti e stima quanto tempo ti manca per finire.',
+    icon: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>' },
+];
+const magia = id => MAGIE.find(m => m.id === id);
+ui.bookTab = 'read';
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const chapterViews = b => b.chapters.map(note).filter(Boolean).map((n, k) => ({ n, v: view(n), k }));
+const words = t => (t.match(/[\p{L}\d’']+/gu) || []).length;
+
+/* --- scelta delle magie --- */
+function pickMagic(b) {
+  return new Promise(res => {
+    const box = $('#mg'), sel = new Set(b.magic || []);
+    const draw = () => { $('#mgList').innerHTML = MAGIE.map(m => `<button class="mgi${sel.has(m.id) ? ' on' : ''}" data-mg="${m.id}" aria-pressed="${sel.has(m.id)}"><span class="mgic">${m.icon}</span><span><b>${m.name}</b><small>${m.desc}</small></span><span class="mgck" aria-hidden="true"></span></button>`).join(''); };
+    draw(); box.classList.remove('closing'); box.hidden = false; Snd.play('tap');
+    $('#mgList').onclick = e => { const t = e.target.closest('[data-mg]'); if (!t) return; sel.has(t.dataset.mg) ? sel.delete(t.dataset.mg) : sel.add(t.dataset.mg); Snd.play(sel.has(t.dataset.mg) ? 'link' : 'tap'); draw(); };
+    const close = () => { b.magic = MAGIE.map(m => m.id).filter(id => sel.has(id)); save(); box.classList.add('closing'); setTimeout(() => { box.hidden = true; box.classList.remove('closing'); }, 190); $('#mgDone').onclick = null; box.onclick = null; res(); };
+    $('#mgDone').onclick = close; box.onclick = e => { if (e.target === box) close(); };
+  });
+}
+
+/* --- schede in alto nel libro --- */
+function renderTabs(b) {
+  const tabs = [['read', 'Leggi'], ...(b.magic || []).map(id => [id, magia(id)?.name])].filter(t => t[1]);
+  $('#bkTabs').innerHTML = tabs.map(([id, l]) => `<button role="tab" data-tab="${id}" aria-selected="${ui.bookTab === id}">${esc(l)}</button>`).join('') +
+    `<button class="tabmg" data-act="magic" title="Magie del libro" aria-label="Magie del libro"><svg viewBox="0 0 24 24"><path d="M5 19L15 9M14 4v3M19 9h3M18.5 5.5l-2 2M10 3l.7 1.8L12.5 5.5l-1.8.7L10 8l-.7-1.8L7.5 5.5l1.8-.7z"/></svg></button>`;
+  $('#bkCopy').hidden = $('#bkAdd').hidden = ui.bookTab !== 'read';
+}
+$('#bkTabs').addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab]'), b = book(ui.sel.id);
+  if (t && t.dataset.tab !== ui.bookTab) { ui.bookTab = t.dataset.tab; Snd.play('tap'); renderBook(); bookEnter(); }
+  if (e.target.closest('[data-act=magic]')) { await pickMagic(b); if (!b.magic.includes(ui.bookTab)) ui.bookTab = 'read'; renderBook(); }
+});
+const bookEnter = () => { const el = $('#book'); el.scrollTop = 0; el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); };
+const MAGIC_RENDER = {};
+
+/* ================= FLASH CARD ================= */
+const FC = { bookId: null, deck: [], i: 0, flip: false, rand: false, todo: false };
+function cardData(it) {
+  if (!it.v) return { front: 'Capitolo segreto', desc: 'Sbloccalo per vedere questa carta', back: '<p class="lockedp">Contenuto cifrato.</p>' };
+  const d = document.createElement('div'); d.innerHTML = it.v.html || ''; let desc = '';
+  const f = d.firstElementChild; if (f && /^H[12]$/.test(f.tagName)) { desc = f.textContent.trim(); f.remove(); }
+  return { front: it.v.title || 'Senza titolo', desc, back: d.innerHTML.trim() || '<p class="lockedp">Nessun testo sul retro.</p>' };
+}
+function fcBuild(b) {
+  const keep = FC.deck[FC.i]?.n.id; let items = chapterViews(b);
+  if (FC.todo) items = items.filter(x => !(b.known || {})[x.n.id]);
+  if (FC.rand) shuffle(items);
+  FC.deck = items; FC.bookId = b.id; FC.flip = false;
+  const k = items.findIndex(x => x.n.id === keep); FC.i = k >= 0 && !FC.rand ? k : 0;
+}
+MAGIC_RENDER.flash = (b, dir) => {
+  if (FC.bookId !== b.id) { FC.i = 0; FC.deck = []; fcBuild(b); }
+  const all = chapterViews(b), known = b.known || {}, nk = all.filter(x => known[x.n.id]).length;
+  const it = FC.deck[FC.i];
+  let h = `<div class="mhead"><div><small>Flash card</small><h2>${esc(b.title)}</h2></div><div class="mtools">
+    <button class="pill${FC.rand ? ' solid' : ''}" data-fc="rand" aria-pressed="${FC.rand}">Casuale</button>
+    <button class="pill${FC.todo ? ' solid' : ''}" data-fc="todo" aria-pressed="${FC.todo}">Da ripassare</button></div></div>
+    <div class="fcprog"><span style="width:${all.length ? nk / all.length * 100 : 0}%"></span></div>
+    <p class="mnote">${nk} di ${all.length} carte sapute</p>`;
+  if (!it) h += `<div class="mempty">${all.length ? 'Hai segnato tutte le carte come sapute. Togli “Da ripassare” per rivederle tutte.' : 'Il libro non ha ancora capitoli: aggiungine uno per creare la prima carta.'}</div>`;
+  else {
+    const c = cardData(it);
+    h += `<div class="fcstage"><div class="fcard${FC.flip ? ' flip' : ''}${dir ? ' in-' + dir : ''}" id="fcCard" role="button" tabindex="0" aria-label="Carta: ${esc(c.front)}. Tocca per girarla">
+      <div class="fin"><div class="ff fr"><small>Carta ${FC.i + 1} di ${FC.deck.length}${known[it.n.id] ? ' · saputa' : ''}</small><b>${esc(c.front)}</b>${c.desc ? `<em>${esc(c.desc)}</em>` : ''}<span class="fhint">Tocca per girare · scorri per cambiare</span></div>
+      <div class="ff bk"><div class="bkin cbody">${c.back}</div></div></div></div></div>
+      <div class="fcnav"><button class="round big" data-fc="prev" aria-label="Carta precedente">${SV.up.replace('M6 15l6-6 6 6', 'M15 6l-6 6 6 6')}</button>
+      ${known[it.n.id] ? `<button class="pill" data-fc="unknow">Da ripassare</button>` : `<button class="pill solid" data-fc="know">Lo so</button>`}
+      <button class="round big" data-fc="next" aria-label="Carta successiva">${SV.up.replace('M6 15l6-6 6 6', 'M9 6l6 6-6 6')}</button></div>`;
+  }
+  $('#book').innerHTML = h;
+};
+function fcGo(d) { const b = book(ui.sel.id); if (!FC.deck.length) return; FC.i = (FC.i + d + FC.deck.length) % FC.deck.length; FC.flip = false; Snd.play('move'); MAGIC_RENDER.flash(b, d > 0 ? 'r' : 'l'); }
+function fcFlip() { const c = $('#fcCard'); if (!c) return; FC.flip = !FC.flip; c.classList.toggle('flip', FC.flip); c.classList.remove('in-r', 'in-l'); Snd.play('tap'); }
+$('#book').addEventListener('click', e => {
+  if (ui.bookTab !== 'flash') return;
+  const a = e.target.closest('[data-fc]'), b = book(ui.sel.id);
+  if (!a) { if (e.target.closest('#fcCard') && !fcSwiped) fcFlip(); return; }
+  const k = a.dataset.fc, it = FC.deck[FC.i];
+  if (k === 'prev') fcGo(-1); else if (k === 'next') fcGo(1);
+  else if (k === 'rand' || k === 'todo') { FC[k] = !FC[k]; fcBuild(b); Snd.play('tap'); MAGIC_RENDER.flash(b); }
+  else if (k === 'know' || k === 'unknow') {
+    b.known ||= {}; if (k === 'know') b.known[it.n.id] = 1; else delete b.known[it.n.id]; save();
+    Snd.play(k === 'know' ? 'done' : 'tap');
+    if (k === 'know') { if (FC.todo) { fcBuild(b); MAGIC_RENDER.flash(b, 'r'); } else fcGo(1); } else MAGIC_RENDER.flash(b);
+  }
+});
+let fcX = null, fcSwiped = false;
+$('#book').addEventListener('pointerdown', e => { if (ui.bookTab === 'flash' && e.target.closest('#fcCard')) { fcX = e.clientX; fcSwiped = false; } });
+$('#book').addEventListener('pointerup', e => { if (fcX == null) return; const dx = e.clientX - fcX; fcX = null; if (Math.abs(dx) > 50) { fcSwiped = true; fcGo(dx < 0 ? 1 : -1); setTimeout(() => fcSwiped = false, 50); } });
+$('#book').addEventListener('keydown', e => { if (ui.bookTab === 'flash' && e.target.id === 'fcCard' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fcFlip(); } });
+document.addEventListener('keydown', e => {
+  if (ui.sel.type !== 'book' || ui.bookTab !== 'flash' || $('#reader').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+  if (e.key === 'ArrowRight') fcGo(1); else if (e.key === 'ArrowLeft') fcGo(-1);
+});
+
+/* ================= QUIZ ================= */
+const QZ = { bookId: null, q: null, score: 0, n: 0, done: false };
+function qzNew(b) {
+  const items = chapterViews(b).filter(x => x.v && strip(cardData(x).back).length > 8);
+  if (items.length < 4) return null;
+  const right = items[Math.floor(Math.random() * items.length)];
+  const opts = shuffle([right, ...shuffle(items.filter(x => x !== right)).slice(0, 3)]).map(x => ({ id: x.n.id, t: strip(cardData(x).back).slice(0, 150) + (strip(cardData(x).back).length > 150 ? '…' : '') }));
+  return { title: cardData(right).front, right: right.n.id, opts, pick: null };
+}
+MAGIC_RENDER.quiz = b => {
+  if (QZ.bookId !== b.id) Object.assign(QZ, { bookId: b.id, q: qzNew(b), score: 0, n: 0 });
+  let h = `<div class="mhead"><div><small>Quiz</small><h2>${esc(b.title)}</h2></div><div class="mtools"><span class="score">${QZ.score} / ${QZ.n}</span><button class="pill" data-qz="reset">Ricomincia</button></div></div>`;
+  if (!QZ.q) h += `<div class="mempty">Servono almeno 4 capitoli con del testo per creare un quiz.</div>`;
+  else {
+    const q = QZ.q;
+    h += `<div class="qzq pop"><small>Domanda ${QZ.n + (q.pick ? 0 : 1)}</small><h3>Quale testo corrisponde a “${esc(q.title)}”?</h3></div><div class="qzopts">` +
+      q.opts.map((o, i) => { const st = !q.pick ? '' : o.id === q.right ? ' ok' : o.id === q.pick ? ' no' : ' dim';
+        return `<button class="qzo pop${st}" style="animation-delay:${i * 60}ms" data-qz="${o.id}" ${q.pick ? 'disabled' : ''}><span class="qzl">${'ABCD'[i]}</span><span>${esc(o.t)}</span>${st === ' ok' ? '<b>Giusta</b>' : st === ' no' ? '<b>Sbagliata</b>' : ''}</button>`; }).join('') + '</div>' +
+      (q.pick ? `<div class="fcnav"><button class="pill solid" data-qz="next">Prossima domanda</button></div>` : '');
+  }
+  $('#book').innerHTML = h;
+};
+$('#book').addEventListener('click', e => {
+  if (ui.bookTab !== 'quiz') return;
+  const a = e.target.closest('[data-qz]'); if (!a) return; const b = book(ui.sel.id), k = a.dataset.qz;
+  if (k === 'reset') { QZ.bookId = null; Snd.play('tap'); }
+  else if (k === 'next') { QZ.q = qzNew(b); Snd.play('move'); }
+  else if (QZ.q && !QZ.q.pick) { QZ.q.pick = k; QZ.n++; if (k === QZ.q.right) { QZ.score++; Snd.play('done'); } else Snd.play('err'); }
+  MAGIC_RENDER.quiz(b);
+});
+
+/* ================= ASCOLTA (lettura ad alta voce) ================= */
+const TTS = { on: false, q: [], idx: 0, token: 0, rate: 1, bookId: null };
+const ttsOk = () => 'speechSynthesis' in window;
+const ttsVoice = () => { const vs = speechSynthesis.getVoices().filter(v => /^it/i.test(v.lang)); return vs.find(v => /premium|enhanced|siri/i.test(v.name)) || vs[0] || null; };
+function ttsBuild(b, from) {
+  TTS.q = []; TTS.bookId = b.id;
+  chapterViews(b).slice(from).forEach(x => {
+    if (!x.v) return;
+    TTS.q.push({ k: x.k, t: `Capitolo ${x.k + 1}. ${x.v.title || 'Senza titolo'}.` });
+    let buf = ''; (strip(x.v.html).match(/[^.!?…]+[.!?…]*\s*/g) || []).forEach(s => { if ((buf + s).length > 220 && buf) { TTS.q.push({ k: x.k, t: buf.trim() }); buf = ''; } buf += s; });
+    if (buf.trim()) TTS.q.push({ k: x.k, t: buf.trim() });
+  });
+  TTS.idx = 0;
+}
+function ttsSpeak() {
+  const my = ++TTS.token; speechSynthesis.cancel();
+  if (TTS.idx >= TTS.q.length) { TTS.on = false; ttsUI(); return; }
+  const u = new SpeechSynthesisUtterance(TTS.q[TTS.idx].t); u.lang = 'it-IT'; u.voice = ttsVoice(); u.rate = TTS.rate;
+  u.onend = () => { if (my !== TTS.token || !TTS.on) return; TTS.idx++; ttsSpeak(); };
+  u.onerror = () => { if (my !== TTS.token) return; TTS.on = false; ttsUI(); };
+  speechSynthesis.speak(u); ttsUI();
+}
+function ttsStop() { TTS.on = false; TTS.token++; if (ttsOk()) speechSynthesis.cancel(); ttsUI(); }
+function ttsUI() { if (ui.bookTab === 'voice' && !$('#reader').hidden && book(ui.sel.id)) MAGIC_RENDER.voice(book(ui.sel.id)); }
+MAGIC_RENDER.voice = b => {
+  if (!ttsOk()) { $('#book').innerHTML = `<div class="mhead"><div><small>Ascolta</small><h2>${esc(b.title)}</h2></div></div><div class="mempty">Questo browser non sa leggere ad alta voce.</div>`; return; }
+  const mine = TTS.bookId === b.id, cur = mine ? TTS.q[TTS.idx] : null, items = chapterViews(b);
+  $('#book').innerHTML = `<div class="mhead"><div><small>Ascolta</small><h2>${esc(b.title)}</h2></div></div>
+    <div class="player">
+      <div class="pnow">${cur ? `<small>Capitolo ${cur.k + 1}</small><p>${esc(cur.t)}</p>` : '<small>Pronto</small><p>Premi play per ascoltare il libro dall’inizio, oppure scegli un capitolo qui sotto.</p>'}</div>
+      <div class="pctl">
+        <button class="round" data-tts="back" aria-label="Frase precedente"><svg viewBox="0 0 24 24"><path d="M11 18l-6-6 6-6M19 18l-6-6 6-6"/></svg></button>
+        <button class="round play" data-tts="play" aria-label="${TTS.on && mine ? 'Pausa' : 'Riproduci'}">${TTS.on && mine ? '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>'}</button>
+        <button class="round" data-tts="fwd" aria-label="Frase successiva"><svg viewBox="0 0 24 24"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg></button>
+      </div>
+      <label class="prate">Velocità <input type="range" id="ttsRate" min="0.6" max="1.6" step="0.1" value="${TTS.rate}"><span>${TTS.rate.toFixed(1)}×</span></label>
+      ${mine && TTS.q.length ? `<div class="fcprog"><span style="width:${TTS.idx / TTS.q.length * 100}%"></span></div>` : ''}
+    </div>
+    <h3 class="mlab">Capitoli</h3>
+    <div class="chs">${items.map(x => `<div class="ch${cur && cur.k === x.k ? ' playing' : ''}"><span class="chn">${x.k + 1}</span><span class="cht">${esc(x.v ? x.v.title || 'Senza titolo' : 'Capitolo segreto')}</span>${x.v ? `<button class="mv" data-tts="ch" data-k="${x.k}" aria-label="Ascolta dal capitolo ${x.k + 1}"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button>` : ''}</div>`).join('')}</div>
+    <p class="mnote">La voce è quella del dispositivo: su iPhone puoi scaricare voci italiane migliori in Impostazioni › Accessibilità › Contenuto letto › Voci.</p>`;
+};
+$('#book').addEventListener('click', e => {
+  if (ui.bookTab !== 'voice') return; const a = e.target.closest('[data-tts]'); if (!a) return; const b = book(ui.sel.id), k = a.dataset.tts;
+  if (k === 'play') { if (TTS.on && TTS.bookId === b.id) { ttsStop(); return; } if (TTS.bookId !== b.id || TTS.idx >= TTS.q.length) ttsBuild(b, 0); TTS.on = true; ttsSpeak(); }
+  else if (k === 'ch') { ttsBuild(b, +a.dataset.k); TTS.on = true; ttsSpeak(); }
+  else if ((k === 'back' || k === 'fwd') && TTS.bookId === b.id) { TTS.idx = Math.max(0, Math.min(TTS.q.length - 1, TTS.idx + (k === 'fwd' ? 1 : -1))); if (TTS.on) ttsSpeak(); else ttsUI(); }
+});
+$('#book').addEventListener('input', e => { if (e.target.id === 'ttsRate') { TTS.rate = +e.target.value; e.target.nextElementSibling.textContent = TTS.rate.toFixed(1) + '×'; if (TTS.on) ttsSpeak(); } });
+
+/* ================= SEGNALIBRO (progressi di lettura) ================= */
+const mins = h => Math.max(1, Math.round(words(strip(h)) / 200));
+MAGIC_RENDER.progress = b => {
+  const items = chapterViews(b), read = b.read || {}, nr = items.filter(x => read[x.n.id]).length;
+  const left = items.filter(x => !read[x.n.id] && x.v).reduce((s, x) => s + mins(x.v.html), 0);
+  const last = b.last && items.find(x => x.n.id === b.last);
+  $('#book').innerHTML = `<div class="mhead"><div><small>Segnalibro</small><h2>${esc(b.title)}</h2></div></div>
+    <div class="pgcard"><div class="ring" style="--p:${items.length ? nr / items.length * 100 : 0}"><b>${items.length ? Math.round(nr / items.length * 100) : 0}%</b></div>
+      <div><b>${nr} di ${items.length} capitoli letti</b><p>${left ? `Circa ${left} min per finire` : items.length ? 'Libro completato!' : 'Nessun capitolo ancora'}</p>
+      ${last ? `<button class="pill solid" data-pg="resume">Riprendi dal capitolo ${last.k + 1}</button>` : ''}</div></div>
+    <h3 class="mlab">Capitoli</h3>
+    <div class="chs">${items.map(x => `<label class="ch pgrow"><input type="checkbox" class="switch sm" data-pg="${x.n.id}" ${read[x.n.id] ? 'checked' : ''}><span class="cht">${esc(x.v ? x.v.title || 'Senza titolo' : 'Capitolo segreto')}</span><small>${x.v ? mins(x.v.html) + ' min' : ''}</small></label>`).join('')}</div>
+    <p class="mnote">Mentre leggi nella scheda “Leggi”, il segnalibro si sposta da solo e i capitoli letti fino in fondo si segnano in automatico.</p>`;
+};
+$('#book').addEventListener('change', e => { if (ui.bookTab !== 'progress' || !e.target.dataset.pg) return; const b = book(ui.sel.id); b.read ||= {}; if (e.target.checked) b.read[e.target.dataset.pg] = 1; else delete b.read[e.target.dataset.pg]; save(); Snd.play(e.target.checked ? 'link' : 'tap'); MAGIC_RENDER.progress(b); });
+$('#book').addEventListener('click', e => { if (ui.bookTab === 'progress' && e.target.closest('[data-pg=resume]')) { const b = book(ui.sel.id), id = b.last; ui.bookTab = 'read'; renderBook(); setTimeout(() => document.getElementById('c-' + id)?.scrollIntoView({ behavior: 'smooth' }), 60); } });
+let readObs = null;
+function trackReading(b) {
+  readObs?.disconnect(); readObs = null; if (!(b.magic || []).includes('progress')) return;
+  let t; readObs = new IntersectionObserver(es => es.forEach(en => {
+    if (!en.isIntersecting) return; const el = en.target;
+    if (el.classList.contains('chapter')) { b.last = el.id.slice(2); clearTimeout(t); t = setTimeout(save, 800); }
+    if (el.classList.contains('cend')) { const id = el.dataset.id; b.read ||= {}; if (!b.read[id]) { b.read[id] = 1; save(); const lb = document.querySelector(`#c-${id} .lbl`); if (lb && !lb.querySelector('.rd')) lb.insertAdjacentHTML('beforeend', ' <span class="rd">· letto ✓</span>'); } }
+  }), { root: $('#book'), threshold: 0.15 });
+  document.querySelectorAll('#book .chapter').forEach(a => { readObs.observe(a); const s = document.createElement('div'); s.className = 'cend'; s.dataset.id = a.id.slice(2); a.append(s); readObs.observe(s);
+    if (b.read?.[a.id.slice(2)]) a.querySelector('.lbl')?.insertAdjacentHTML('beforeend', ' <span class="rd">· letto ✓</span>'); });
+}
+
+/* ================= ASSISTENTE AI ================= */
+const AI = { chats: {}, busy: false };
+const AI_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
+function bookContext(b) {
+  let out = '', skipped = 0;
+  chapterViews(b).forEach(x => { if (x.n.secret) { skipped++; return; } out += `\n\n[Capitolo ${x.k + 1}] ${x.v.title || 'Senza titolo'}\n${strip(x.v.html)}`; });
+  return { text: out.slice(0, 900000), skipped };
+}
+async function aiModels(key) {
+  const r = await fetch(AI_URL + '?pageSize=200', { headers: { 'x-goog-api-key': key } });
+  if (!r.ok) throw new Error(aiErr(r.status, (await r.json().catch(() => ({})))?.error?.message));
+  const j = await r.json(), ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+  return (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name) && !/image|tts|audio|live|embed|robotics|computer/i.test(m.name))
+    .map(m => m.name.replace('models/', ''))
+    .sort((a, b) => (/flash/.test(b) - /flash/.test(a)) || (/preview|exp/.test(a) - /preview|exp/.test(b)) || (/lite/.test(a) - /lite/.test(b)) || ver(b) - ver(a));
+}
+function aiErr(st, msg) {
+  if (st === 400 && /location|country|region/i.test(msg || '')) return 'Il piano gratuito di Gemini non è disponibile nel tuo paese.';
+  if (st === 400 || st === 401 || st === 403) return 'La chiave non è valida o non è attiva. Controllala in Impostazioni.';
+  if (st === 429) return 'Hai raggiunto il limite gratuito per ora: riprova tra un minuto.';
+  if (st === 404) return 'Il modello scelto non esiste più: in Impostazioni premi “Salva e verifica” per aggiornarlo.';
+  return 'Gemini non risponde (' + st + '). ' + (msg || '');
+}
+async function gemini(b, hist) {
+  const p = prefs(); if (!p.aiModel) { p.aiModel = (await aiModels(p.aiKey))[0]; save(); }
+  const ctx = bookContext(b);
+  const sys = `Sei l'assistente di studio dell'app Niktion. Rispondi in italiano, in modo chiaro e conciso, basandoti SOLO sul libro «${b.title}» qui sotto.
+Ogni volta che ti riferisci a un passaggio, aggiungi un riferimento nel formato [[N|frase]] dove N è il numero del capitolo e "frase" sono da 3 a 10 parole copiate ESATTAMENTE dal testo di quel capitolo: servirà all'utente per saltare a quel punto.
+Se la risposta non è nel libro dillo chiaramente. Per elenchi usa righe che iniziano con "- ". Puoi usare **grassetto**.${ctx.skipped ? `\n(${ctx.skipped} capitoli segreti non sono inclusi.)` : ''}
+\nTESTO DEL LIBRO:${ctx.text || '\n(il libro è vuoto)'}`;
+  const r = await fetch(`${AI_URL}/${encodeURIComponent(p.aiModel)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': p.aiKey },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: hist.map(m => ({ role: m.me ? 'user' : 'model', parts: [{ text: m.t }] })), generationConfig: { temperature: 0.3 } }) });
+  if (!r.ok) throw new Error(aiErr(r.status, (await r.json().catch(() => ({})))?.error?.message));
+  const j = await r.json();
+  return (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('').trim() || 'Non ho ricevuto una risposta: prova a riformulare la domanda.';
+}
+/* testo di ogni paragrafo separato, così le citazioni non mescolano titolo e testo */
+function blocks(html) { const d = document.createElement('div'); d.innerHTML = html || ''; const els = [...d.querySelectorAll('h1,h2,h3,p,li,blockquote')].filter(e => !e.querySelector('p,li')); return els.length ? els.map(e => e.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean) : [strip(html)]; }
+function localAnswer(b, q) {
+  const S2 = []; chapterViews(b).forEach(x => { if (!x.v) return; blocks(x.v.html).forEach(t => (t.match(/[^.!?…]+[.!?…]*/g) || []).forEach(s => { s = s.trim(); if (s.length > 25) S2.push({ k: x.k, s }); })); });
+  if (!S2.length) return 'Il libro non ha ancora testo da leggere.';
+  const tok = t => (t.toLowerCase().match(/[\p{L}\d]{4,}/gu) || []);
+  const ref = x => `[[${x.k + 1}|${x.s.split(/\s+/).slice(0, 8).join(' ')}]]`;
+  const qw = tok(q), sum = /riassun|sintesi|riepilog|punti chiave|principal|di cosa parla/i.test(q) || !qw.length;
+  let pick;
+  if (sum) { const f = {}; S2.forEach(x => tok(x.s).forEach(w => f[w] = (f[w] || 0) + 1));
+    pick = S2.map((x, i) => ({ ...x, i, sc: tok(x.s).reduce((a, w) => a + f[w], 0) / Math.sqrt(tok(x.s).length + 1) })).sort((a, b) => b.sc - a.sc).slice(0, 6).sort((a, b) => a.i - b.i);
+    return '**Passaggi più rappresentativi del libro:**\n' + pick.map(x => `- ${x.s} ${ref(x)}`).join('\n'); }
+  pick = S2.map(x => ({ ...x, sc: qw.filter(w => x.s.toLowerCase().includes(w)).length })).filter(x => x.sc).sort((a, b) => b.sc - a.sc).slice(0, 5);
+  return pick.length ? '**Ho trovato questi passaggi:**\n' + pick.map(x => `- ${x.s} ${ref(x)}`).join('\n') : 'Non ho trovato passaggi con queste parole. Prova con un termine diverso.';
+}
+function md(t) {
+  let h = esc(t).replace(/\[\[(\d+)(?:\|([^\]]{1,240}))?\]\]/g, (m, n, q) => `<button class="cite" data-ch="${n}" data-q="${q || ''}">Cap. ${n} ›</button>`)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  let out = '', list = false;
+  h.split('\n').forEach(l => { const m = l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/);
+    if (m) { if (!list) { out += '<ul>'; list = true; } out += `<li>${m[1]}</li>`; }
+    else { if (list) { out += '</ul>'; list = false; } if (l.trim()) out += `<p>${l}</p>`; } });
+  return out + (list ? '</ul>' : '');
+}
+MAGIC_RENDER.ai = b => {
+  const p = prefs(), chat = AI.chats[b.id] ||= [];
+  $('#book').innerHTML = `<div class="mhead"><div><small>Assistente AI</small><h2>${esc(b.title)}</h2></div>
+      <div class="mtools"><button class="pill" data-ai="doc">Importa Word o PDF</button>${chat.length ? '<button class="pill" data-ai="clear">Nuova chat</button>' : ''}</div></div>
+    <div class="aistat ${p.aiKey ? 'on' : ''}">${p.aiKey ? `<span class="dot"></span>Gemini · ${esc(p.aiModel || 'modello automatico')}` : `<span>Modalità base senza AI: trova passaggi e fa riassunti semplici. Per risposte vere collega Gemini, è gratis.</span><button class="pill solid" data-ai="key">Collega</button>`}</div>
+    <div class="ailog" id="aiLog">${chat.length ? chat.map(m => `<div class="msg ${m.me ? 'me' : 'bot'}${m.err ? ' err' : ''}">${m.me ? esc(m.t) : md(m.t)}${m.local ? '<small>Risposta senza AI</small>' : ''}</div>`).join('') :
+      `<div class="aiempty"><p>Chiedimi qualcosa su questo libro.</p><div class="chips2">${['Riassumi il libro', 'Quali sono i punti chiave?', 'Fammi 5 domande di ripasso', 'Dove si parla di…'].map(c => `<button class="pill" data-ask="${c}">${c}</button>`).join('')}</div></div>`}
+      ${AI.busy ? '<div class="msg bot typing"><span></span><span></span><span></span></div>' : ''}</div>
+    <form class="aiform" id="aiForm"><textarea id="aiQ" rows="1" placeholder="Scrivi una domanda…" aria-label="Domanda per l’assistente"></textarea><button class="round" aria-label="Invia" ${AI.busy ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
+    <p class="mnote">${p.aiKey ? 'Le note segrete non vengono mai inviate. Con il piano gratuito Google può usare i testi inviati per migliorare i suoi servizi.' : 'Puoi importare documenti Word (.docx) e PDF: diventano capitoli del libro, con testo e immagini.'}</p>`;
+  const log = $('#aiLog'); log.scrollTop = log.scrollHeight;
+};
+async function aiAsk(q) {
+  const b = book(ui.sel.id); if (!q.trim() || AI.busy) return;
+  const chat = AI.chats[b.id] ||= []; chat.push({ me: true, t: q.trim() }); AI.busy = true; Snd.play('tap'); MAGIC_RENDER.ai(b);
+  try {
+    if (prefs().aiKey) chat.push({ t: await gemini(b, chat.filter(m => !m.err && !m.local)) });
+    else { await new Promise(r => setTimeout(r, 450)); chat.push({ t: localAnswer(b, q), local: true }); }
+    Snd.play('link');
+  } catch (e) { chat.push({ t: e.message || 'Errore di rete: controlla la connessione.', err: true }); Snd.play('err'); }
+  AI.busy = false; if (ui.bookTab === 'ai' && ui.sel.id === b.id) MAGIC_RENDER.ai(b);
+}
+$('#book').addEventListener('submit', e => { if (e.target.id !== 'aiForm') return; e.preventDefault(); const q = $('#aiQ').value; $('#aiQ').value = ''; aiAsk(q); });
+$('#book').addEventListener('keydown', e => { if (e.target.id === 'aiQ' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#aiForm').requestSubmit(); } });
+$('#book').addEventListener('input', e => { if (e.target.id === 'aiQ') { e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px'; } });
+$('#book').addEventListener('click', e => {
+  if (ui.bookTab !== 'ai') return; const b = book(ui.sel.id);
+  const ask = e.target.closest('[data-ask]'); if (ask) { const t = ask.dataset.ask; if (t.endsWith('…')) { $('#aiQ').value = t.replace('…', ' '); $('#aiQ').focus(); } else aiAsk(t); return; }
+  const a = e.target.closest('[data-ai]'); if (!a) return;
+  if (a.dataset.ai === 'doc') $('#docIn').click();
+  if (a.dataset.ai === 'clear') { AI.chats[b.id] = []; Snd.play('tap'); MAGIC_RENDER.ai(b); }
+  if (a.dataset.ai === 'key') { openSettings(); setTimeout(() => { $('#aiKey').scrollIntoView({ block: 'center' }); $('#aiKey').focus(); }, 250); }
+});
+/* salto al passaggio citato */
+document.addEventListener('click', e => {
+  const c = e.target.closest('.cite'); if (!c) return;
+  const b = book(ui.sel.id); const it = chapterViews(b)[+c.dataset.ch - 1]; if (!it) { toast('Capitolo non trovato'); return; }
+  ui.bookTab = 'read'; renderBook(); Snd.play('link');
+  setTimeout(() => {
+    const art = document.getElementById('c-' + it.n.id); if (!art) return;
+    const mk = c.dataset.q && highlight(art, c.dataset.q);
+    (mk || art).scrollIntoView({ behavior: 'smooth', block: mk ? 'center' : 'start' });
+  }, 80);
+});
+function highlight(root, phrase) {
+  const norm = s => s.toLowerCase().replace(/\s+/g, ' ');
+  const tries = [phrase, phrase.split(/\s+/).slice(0, 4).join(' ')];
+  for (const p of tries) {
+    const w = document.createTreeWalker(root.querySelector('.cbody') || root, NodeFilter.SHOW_TEXT);
+    let n; while ((n = w.nextNode())) { const i = norm(n.data).indexOf(norm(p).trim()); if (i < 0) continue;
+      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, Math.min(n.data.length, i + p.trim().length));
+      const m = document.createElement('mark'); m.className = 'hit'; try { r.surroundContents(m); return m; } catch (x) { return n.parentElement; } }
+  }
+  return null;
+}
+
+/* ================= IMPORTA WORD E PDF ================= */
+const LIBS = {
+  pdf: [['vendor/pdf.worker.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'], ['vendor/pdf.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js']],
+  docx: [['vendor/mammoth.browser.min.js', 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js']],
+};
+const loaded = {};
+const loadScript = srcs => new Promise((res, rej) => { const go = i => { if (i >= srcs.length) return rej(new Error('Non riesco a caricare il convertitore: controlla la connessione.')); const s = document.createElement('script'); s.src = srcs[i]; s.onload = () => res(srcs[i]); s.onerror = () => { s.remove(); go(i + 1); }; document.head.append(s); }; go(0); });
+function need(name) { return loaded[name] ||= (async () => { const got = []; for (const srcs of LIBS[name]) got.push(await loadScript(srcs)); if (name === 'pdf') pdfjsLib.GlobalWorkerOptions.workerSrc = got[0]; })().catch(e => { delete loaded[name]; throw e; }); }
+function clean(html) {
+  const t = document.createElement('template'); t.innerHTML = html;
+  t.content.querySelectorAll('script,style,iframe,object,embed,link,meta').forEach(x => x.remove());
+  t.content.querySelectorAll('*').forEach(el => [...el.attributes].forEach(a => { if (/^on/i.test(a.name) || (/href|src/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name); }));
+  return t.innerHTML;
+}
+async function pdfToHtml(buf, onp) {
+  await need('pdf');
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise, OPS = pdfjsLib.OPS; let html = '';
+  for (let i = 1; i <= pdf.numPages; i++) {
+    onp(i, pdf.numPages); const pg = await pdf.getPage(i);
+    const tc = await pg.getTextContent(); const lines = []; let cur = '', lastY = null;
+    for (const it of tc.items) { if (!('str' in it)) continue; const y = Math.round(it.transform[5]);
+      if (lastY !== null && Math.abs(y - lastY) > 2) { lines.push(cur); cur = ''; } cur += it.str; lastY = y; if (it.hasEOL) { lines.push(cur); cur = ''; lastY = null; } }
+    if (cur) lines.push(cur);
+    const paras = []; let p = '';
+    lines.map(l => l.trim()).forEach(l => { if (!l) { if (p) paras.push(p); p = ''; return; } p = p ? (p.endsWith('-') ? p.slice(0, -1) + l : p + ' ' + l) : l; if (/[.!?:;»"]$/.test(l) && l.length < 60) { paras.push(p); p = ''; } });
+    if (p) paras.push(p);
+    const text = paras.join(' ');
+    const ops = await pg.getOperatorList(); const hasImg = ops.fnArray.some(f => f === OPS.paintImageXObject || f === OPS.paintJpegXObject || f === OPS.paintInlineImageXObject);
+    if (pdf.numPages > 1) html += `<h2>Pagina ${i}</h2>`;
+    html += paras.map(x => `<p>${esc(x)}</p>`).join('');
+    if (hasImg || text.length < 40) {
+      const vp = pg.getViewport({ scale: text.length < 40 ? 1.6 : 1.2 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+      await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      html += `<p><img src="${cv.toDataURL('image/jpeg', 0.78)}" alt="Pagina ${i}"></p>`;
+    }
+  }
+  return { html, pages: pdf.numPages };
+}
+async function docxToHtml(buf) { await need('docx'); const r = await mammoth.convertToHtml({ arrayBuffer: buf }); return { html: clean(r.value) }; }
+$('#docIn').addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = ''; const b = book(ui.sel.id); if (!b || !files.length) return;
+  for (const f of files) {
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (!['pdf', 'docx'].includes(ext)) { Snd.play('err'); await dialog({ title: 'Formato non supportato', text: `“${f.name}”: posso importare solo file Word .docx e PDF. Per i vecchi .doc, aprili in Word o Pages e salvali come .docx.`, ok: 'Ok', noCancel: true }); continue; }
+    if (f.size > 40e6) { await dialog({ title: 'File troppo grande', text: `“${f.name}” supera 40 MB.`, ok: 'Ok', noCancel: true }); continue; }
+    try {
+      toast(`Converto “${f.name}”…`);
+      const buf = await f.arrayBuffer();
+      const r = ext === 'pdf' ? await pdfToHtml(buf, (i, n) => toast(`Converto pagina ${i} di ${n}…`)) : await docxToHtml(buf);
+      const now = Date.now(), n = { id: uid(), title: f.name.replace(/\.[^.]+$/, ''), html: r.html || '<p></p>', folderId: null, files: [], created: now, updated: now };
+      S.notes.unshift(n); b.chapters.push(n.id); S.sample = false; save();
+      Snd.play('done'); toast(`Importato come capitolo ${b.chapters.length}${r.pages ? ` (${r.pages} pagine)` : ''}`);
+    } catch (x) { Snd.play('err'); await dialog({ title: 'Importazione non riuscita', text: `“${f.name}”: ${x.message || 'il file sembra danneggiato o protetto da password.'}`, ok: 'Ok', noCancel: true }); }
+  }
+  renderNav(); renderList(); renderBook();
+});
+
+/* --- impostazioni AI --- */
+function fillAiPrefs() {
+  const p = prefs(); $('#aiKey').value = p.aiKey ? '••••••••••••' : ''; $('#aiKey').dataset.set = p.aiKey ? '1' : '';
+  $('#aiModel').innerHTML = (p.aiModels || (p.aiModel ? [p.aiModel] : [])).map(m => `<option${m === p.aiModel ? ' selected' : ''}>${esc(m)}</option>`).join('') || '<option value="">Automatico</option>';
+  $('#aiModelRow').hidden = !p.aiKey; $('#aiDel').hidden = !p.aiKey;
+}
+$('#aiKey').addEventListener('focus', e => { if (e.target.dataset.set) { e.target.value = ''; } });
+$('#aiSave').addEventListener('click', async () => {
+  const p = prefs(), v = $('#aiKey').value.trim(), key = v && !/^•+$/.test(v) ? v : p.aiKey;
+  if (!key) { toast('Incolla prima la chiave'); $('#aiKey').focus(); return; }
+  $('#aiSave').textContent = 'Verifico…';
+  try { const list = await aiModels(key); if (!list.length) throw new Error('Nessun modello disponibile per questa chiave.');
+    p.aiKey = key; p.aiModels = list.slice(0, 12); if (!list.includes(p.aiModel)) p.aiModel = list[0]; save(); Snd.play('done'); toast('Assistente AI collegato');
+  } catch (e) { Snd.play('err'); toast(e.message || 'Verifica non riuscita'); }
+  $('#aiSave').textContent = 'Salva e verifica'; fillAiPrefs(); if (ui.bookTab === 'ai') renderBook();
+});
+$('#aiModel').addEventListener('change', e => { prefs().aiModel = e.target.value; save(); Snd.play('tap'); });
+$('#aiDel').addEventListener('click', () => { const p = prefs(); delete p.aiKey; delete p.aiModel; delete p.aiModels; save(); fillAiPrefs(); Snd.play('del'); toast('Chiave rimossa'); if (ui.bookTab === 'ai') renderBook(); });
 
 function render() { renderNav(); renderList(); renderMain(); }
 
