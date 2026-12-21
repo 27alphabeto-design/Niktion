@@ -444,14 +444,14 @@ function fillEditor(n) {
   const c = isC(n);
   if ($('#editor').dataset.id !== n.id) {
     snapFlush(); snapStart(n);
-    ed.innerHTML = n.html; $('#editor').dataset.id = n.id; status(''); $('.paper').scrollTop = 0; closeAc();
+    ed.innerHTML = n.html; normalizeTop(); bh.hidden = true; bhBlock = null; $('#editor').dataset.id = n.id; status(''); $('.paper').scrollTop = 0; closeAc();
     if (c) ['first', 'last', 'stage', 'phone', 'email', 'web'].forEach(k => { $('#c' + k[0].toUpperCase() + k.slice(1)).value = n[k] || ''; });
     else $('#edTitle').value = n.title;
   }
   refreshLinks(ed);
   ['#edTitle', '#edBooks', '#edFolder', '#edBook', '#edLock', '#edMore'].forEach(x => $(x).hidden = c); if (c) $('#dayBar').hidden = $('#tplStrip').hidden = $('#edCrumb').hidden = $('#edTags').hidden = true; if (c) $('#edKids').innerHTML = '';
   $('#cHead').hidden = !c;
-  ed.dataset.ph = c ? 'Scrivi qui tutto quello che sai su questa persona… # collega una nota, @ un altro contatto' : 'Inizia a scrivere… usa # per collegare una nota e @ per un contatto';
+  ed.dataset.ph = c ? 'Scrivi qui tutto quello che sai su questa persona… # collega una nota, @ un altro contatto' : 'Inizia a scrivere… / per i blocchi, # per collegare una nota, @ per un contatto';
   $('#edFiles').innerHTML = filesHTML(n, true);
   renderBacklinks(n);
   if (c) { fillContactHead(n); $('#edBack span').textContent = 'Contatti'; $('#edBack').style.display = ''; return; }
@@ -474,7 +474,8 @@ function filesHTML(n, edit) {
   return n.files.map(f => `<div class="file"><span class="fi">${esc((f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span><a href="#" data-fopen="${n.id}|${f.id}">${esc(f.name)}</a><small>${size(f.size)}</small>${edit ? `<button data-fdel="${f.id}" aria-label="Rimuovi file">×</button>` : ''}</div>`).join('');
 }
 const touch = () => { const n = cur(); if (!n) return; n.updated = Date.now(); snapTick(n); if (n._secret) { note(n.id).updated = n.updated; Vault.queue(n.id); Vault.poke(); } if (S.sample) S.sample = false; save(); renderList(); };
-ed.addEventListener('input', () => { const n = cur(); if (!n) return; n.html = ed.innerHTML; touch(); checkTrigger(); if (!$('#tplStrip').hidden && strip(n.html)) $('#tplStrip').hidden = true; });
+const cleanHTML = h => h.replace(/ class="pop"/g, '').replace(/(class="[^"]*?)\s+pop(?=[\s"])/g, '$1');
+ed.addEventListener('input', () => { const n = cur(); if (!n) return; n.html = cleanHTML(ed.innerHTML); touch(); checkTrigger(); if (!$('#tplStrip').hidden && strip(n.html)) $('#tplStrip').hidden = true; });
 
 /* --- scheda contatto --- */
 function fillContactHead(c) {
@@ -519,14 +520,18 @@ function checkTrigger() {
   const sel = getSelection(); if (!sel.rangeCount || !sel.isCollapsed) return closeAc();
   const r = sel.getRangeAt(0), node = r.startContainer;
   if (node.nodeType !== 3 || !ed.contains(node)) return closeAc();
-  const m = node.data.slice(0, r.startOffset).match(/(^|[\s\u00a0(])([#@])([^\s\u00a0#@]{0,40})$/);
+  const before = node.data.slice(0, r.startOffset);
+  const m = before.match(/(^|[\s\u00a0(])([#@])([^\s\u00a0#@]{0,40})$/) || before.match(/(^|[\s\u00a0])(\/)([\p{L}]{0,20})$/u);
   if (!m) return closeAc();
   ac = { kind: m[2], q: m[3], node, start: r.startOffset - m[3].length - 1, end: r.startOffset, i: 0, items: [] };
   renderAc(r);
 }
 function renderAc(r) {
   const q = ac.q.toLowerCase(), d = cur();
-  if (ac.kind === '#') {
+  if (ac.kind === '/') {
+    ac.items = BLOCKS.filter(b => !q || (b.label + ' ' + b.k).toLowerCase().includes(q)).map(b => ({ id: b.id, label: b.label, sub: b.sub, icon: b.icon }));
+    if (!ac.items.length) return closeAc();
+  } else if (ac.kind === '#') {
     ac.items = S.notes.filter(n => !n.secret && n.id !== d?.id && (n.title || 'senza titolo').toLowerCase().includes(q)).slice(0, 6)
       .map(n => ({ id: n.id, label: n.title || 'Senza titolo', sub: folder(n.folderId)?.name || 'Nota', icon: SV.doc }));
     if (ac.q) ac.items.push({ create: true, label: `Crea la nota “${ac.q}”`, icon: SV.plus });
@@ -536,8 +541,8 @@ function renderAc(r) {
     if (ac.q) ac.items.push({ create: true, label: `Nuovo contatto “${ac.q}”`, icon: SV.plus });
   }
   if (!ac.items.length) { acBox.innerHTML = `<p>${ac.kind === '#' ? 'Scrivi il titolo di una nota' : 'Scrivi il nome di un contatto'}</p>`; }
-  else acBox.innerHTML = `<p>${ac.kind === '#' ? 'Collega una nota' : 'Menziona un contatto'}</p>` + ac.items.map((it, i) =>
-    `<button role="option" data-i="${i}" class="${i === ac.i ? 'on' : ''}${it.create ? ' cr' : ''}">${it.av ? `<span class="avatar sm">${esc(it.av)}</span>` : it.icon}<span><b>${esc(it.label)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`).join('');
+  else acBox.innerHTML = `<p>${ac.kind === '/' ? 'Inserisci un blocco' : ac.kind === '#' ? 'Collega una nota' : 'Menziona un contatto'}</p>` + ac.items.map((it, i) =>
+    `<button role="option" data-i="${i}" class="${i === ac.i ? 'on' : ''}${it.create ? ' cr' : ''}">${it.av ? `<span class="avatar sm">${esc(it.av)}</span>` : it.icon || ''}<span><b>${esc(it.label)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`).join('');
   const wasHidden = acBox.hidden; acBox.hidden = false;
   if (r) {
     let rect = r.getClientRects()[0]; if (!rect) { const t = document.createRange(); t.setStart(ac.node, ac.start); t.setEnd(ac.node, ac.end); rect = t.getBoundingClientRect(); }
@@ -551,6 +556,7 @@ function closeAc() { ac = null; acBox.hidden = true; }
 function pickAc(i) {
   const it = ac?.items[i]; if (!it) return;
   const { kind, node, start, end, q } = ac;
+  if (kind === '/') { ed.focus(); const rr = document.createRange(); rr.setStart(node, start); rr.setEnd(node, end); rr.deleteContents(); const sl = getSelection(); sl.removeAllRanges(); rr.collapse(true); sl.addRange(rr); closeAc(); BLOCK_CMD[it.id](); Snd.play('link'); return; }
   let id = it.id;
   if (it.create) {
     if (kind === '#') { const n = { id: uid(), title: q, html: '', folderId: null, files: [], created: Date.now(), updated: Date.now() }; S.notes.unshift(n); id = n.id; }
@@ -1058,6 +1064,111 @@ MORE.unshift(n => ({ id: 'pin', label: n.pinned ? 'Togli dalle fissate' : 'Fissa
 MORE.push(n => ({ sep: 1 }), n => ({ id: 'sub', label: 'Nuova sotto-pagina' }), n => ({ id: 'move', label: n.parent ? 'Sposta in un’altra pagina…' : 'Sposta dentro una pagina…' }));
 Object.assign(MORE_ACT, { pin: n => { n.pinned = !n.pinned; save(); render(); Snd.play(n.pinned ? 'link' : 'tap'); toast(n.pinned ? 'Fissata in alto' : 'Tolta dalle fissate'); }, sub: newSub, move: moveUnder });
 $('#shItems').addEventListener('click', () => {}, true);
+
+/* ---------- EDITOR A BLOCCHI ---------- */
+const bi = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
+const BLOCKS = [
+  { id: 'p', label: 'Testo', k: 'paragrafo corpo', icon: bi('<path d="M5 6h14M5 12h14M5 18h9"/>') },
+  { id: 'h1', label: 'Titolo', k: 'intestazione heading', icon: bi('<path d="M5 5v14M13 5v14M5 12h8M17 9l2-1v11"/>') },
+  { id: 'h2', label: 'Sottotitolo', k: 'sottointestazione', icon: bi('<path d="M4 6v12M11 6v12M4 12h7M15 10a2.5 2.5 0 015 .5c0 2-5 3.5-5 7.5h5"/>') },
+  { id: 'todo', label: 'Checklist', sub: 'Elenco da spuntare', k: 'cose da fare todo spunta', icon: bi('<rect x="3" y="4" width="6" height="6" rx="1.5"/><path d="M4.5 7l1.2 1.2L8 5.8M12 7h9M3 15h6v6H3zM12 18h9"/>') },
+  { id: 'ul', label: 'Elenco puntato', k: 'lista', icon: bi('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/>') },
+  { id: 'ol', label: 'Elenco numerato', k: 'lista numeri', icon: bi('<path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M3.5 14.5a1.5 1.5 0 013 0c0 1.2-3 2-3 3.5h3"/>') },
+  { id: 'toggle', label: 'Sezione a scomparsa', sub: 'Si apre e si chiude', k: 'toggle comprimi', icon: bi('<path d="M8 7l5 5-5 5"/><path d="M15 12h5"/>') },
+  { id: 'callout', label: 'Riquadro', sub: 'Per evidenziare un concetto', k: 'callout nota box evidenzia', icon: bi('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 10h8M8 14h5"/>') },
+  { id: 'quote', label: 'Citazione', k: 'quote', icon: bi('<path d="M6 7v10M10 9h9M10 13h9M10 17h6"/>') },
+  { id: 'hr', label: 'Divisore', k: 'linea separatore', icon: bi('<path d="M3 12h18"/>') },
+  { id: 'table', label: 'Tabella', sub: 'Tab per passare alla cella dopo', k: 'griglia', icon: bi('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/>') },
+  { id: 'code', label: 'Codice', k: 'code programma', icon: bi('<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12"/>') },
+  { id: 'img', label: 'Immagine o file', k: 'foto allegato', icon: bi('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/>') },
+  { id: 'page', label: 'Sotto-pagina', sub: 'Crea una pagina dentro questa', k: 'pagina nuova', icon: SV.doc },
+  { id: 'date', label: 'Data di oggi', k: 'giorno', icon: ICX.cal },
+];
+document.execCommand('defaultParagraphSeparator', false, 'p');
+const topBlock = n => { while (n && n.parentNode !== ed) n = n.parentNode; return n; };
+function caretIn(t, end) { const r = document.createRange(); r.selectNodeContents(t); r.collapse(!end); const s = getSelection(); s.removeAllRanges(); s.addRange(r); ed.focus(); }
+const P_ = () => Object.assign(document.createElement('p'), { innerHTML: '<br>' });
+function placeBlock(html, focus) {
+  const t = document.createElement('template'); t.innerHTML = html; const el = t.content.firstElementChild;
+  const s = getSelection(); let tb = s.rangeCount && ed.contains(s.anchorNode) ? topBlock(s.getRangeAt(0).startContainer) : null;
+  if (tb && tb.nodeType === 3) { const p = document.createElement('p'); tb.replaceWith(p); p.append(tb); tb = p; }
+  if (tb && !tb.textContent.trim() && !tb.querySelector('img,audio,hr,table,a')) tb.replaceWith(el); else if (tb) tb.after(el); else ed.append(el);
+  if (!el.nextElementSibling) el.after(P_());
+  caretIn((focus && el.querySelector(focus)) || el); el.classList.add('pop'); setTimeout(() => el.classList.remove('pop'), 500);
+  ed.dispatchEvent(new Event('input'));
+}
+const fb = tag => () => exec('formatBlock', `<${tag}>`);
+const BLOCK_CMD = {
+  p: fb('p'), h1: fb('h1'), h2: fb('h2'),
+  ul: () => exec('insertUnorderedList'), ol: () => exec('insertOrderedList'),
+  todo: () => placeBlock('<ul class="todo"><li><br></li></ul>', 'li'),
+  toggle: () => placeBlock('<details class="tgl" open><summary>Titolo della sezione</summary><p><br></p></details>', 'summary'),
+  callout: () => placeBlock('<aside class="callout"><p><br></p></aside>', 'p'),
+  quote: () => placeBlock('<blockquote><p><br></p></blockquote>', 'p'),
+  hr: () => { placeBlock('<hr>'); const h = [...ed.querySelectorAll('hr')].find(x => x.classList.contains('pop')); if (h?.nextElementSibling) caretIn(h.nextElementSibling); },
+  table: () => placeBlock(`<table class="tbl"><thead><tr><th>Colonna 1</th><th>Colonna 2</th><th>Colonna 3</th></tr></thead><tbody>${'<tr><td><br></td><td><br></td><td><br></td></tr>'.repeat(2)}</tbody></table>`, 'td'),
+  code: () => placeBlock('<pre class="code"><code><br></code></pre>', 'code'),
+  img: () => $('#tbFile').click(),
+  page: () => { const parent = note(ui.noteId); if (!parent) return; const t = Date.now(), n = { id: uid(), title: 'Nuova pagina', html: '', folderId: parent.folderId || null, parent: parent.id, files: [], created: t, updated: t }; S.notes.unshift(n);
+    exec('insertHTML', lnk('n', n.id, '#Nuova pagina') + '\u00a0'); fillEditor(cur()); toast('Sotto-pagina creata: toccala per aprirla'); },
+  date: () => exec('insertText', cap(new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })) + ' '),
+};
+/* checklist: tocco sulla casella */
+ed.addEventListener('click', e => {
+  const li = e.target.closest('ul.todo > li'); if (!li || e.clientX - li.getBoundingClientRect().left > 28) return;
+  e.preventDefault(); li.classList.toggle('done'); Snd.play(li.classList.contains('done') ? 'done' : 'tap'); ed.dispatchEvent(new Event('input'));
+});
+ed.addEventListener('input', e => {
+  if (e.inputType !== 'insertParagraph') return; const s = getSelection(); const li = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement)?.closest('ul.todo > li');
+  if (li && !li.textContent.trim()) li.classList.remove('done');
+});
+ed.addEventListener('keydown', e => {
+  if (ac && !acBox.hidden) return;
+  const s = getSelection(); if (!s.rangeCount) return; const at = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
+  const cell = at?.closest('td,th'), pre = at?.closest('pre.code'), sum = at?.closest('summary');
+  if (e.key === 'Tab' && cell) { e.preventDefault(); const cells = [...cell.closest('table').querySelectorAll('th,td')]; let i = cells.indexOf(cell) + (e.shiftKey ? -1 : 1);
+    if (i >= cells.length) { const tr = cell.closest('table').querySelector('tbody tr:last-child'), nr = tr.cloneNode(true); nr.querySelectorAll('td').forEach(td => td.innerHTML = '<br>'); tr.after(nr); ed.dispatchEvent(new Event('input')); caretIn(nr.firstElementChild); return; }
+    if (i >= 0) caretIn(cells[i]); return; }
+  if (e.key === 'Tab' && pre) { e.preventDefault(); exec('insertText', '  '); return; }
+  if (e.key === 'Enter' && sum) { e.preventDefault(); const d = sum.parentElement; d.open = true; let p = sum.nextElementSibling; if (!p) { p = P_(); d.append(p); } caretIn(p); return; }
+  if (e.key === 'Enter' && !e.shiftKey) { const box = at?.closest('aside.callout, blockquote, details.tgl'); const blk = at?.closest('p');
+    if (box && blk && blk.parentElement === box && !blk.textContent.trim() && !blk.nextElementSibling && blk.previousElementSibling) { e.preventDefault(); blk.remove(); const p = P_(); box.after(p); caretIn(p); ed.dispatchEvent(new Event('input')); } }
+});
+/* normalizza le note vecchie: testo libero in cima diventa paragrafo */
+function normalizeTop() {
+  let run = [];
+  const flush = before => { if (!run.length) return; if (run.every(n => n.nodeType === 3 && !n.data.trim())) { run = []; return; } const p = document.createElement('p'); ed.insertBefore(p, before); run.forEach(n => p.append(n)); run = []; };
+  [...ed.childNodes].forEach(n => { const inline = n.nodeType === 3 || (n.nodeType === 1 && /^(SPAN|B|I|U|STRONG|EM|A|FONT|BR|IMG|MARK|SMALL|SUB|SUP)$/.test(n.tagName) && !n.classList.contains('lk')) || (n.nodeType === 1 && n.classList.contains('lk'));
+    if (inline) run.push(n); else flush(n); });
+  flush(null);
+}
+/* maniglia per trascinare i blocchi */
+const bh = document.createElement('button'); bh.className = 'bhandle'; bh.type = 'button'; bh.setAttribute('aria-label', 'Sposta o modifica il blocco'); bh.innerHTML = '<svg viewBox="0 0 16 16"><circle cx="5" cy="3" r="1.4"/><circle cx="11" cy="3" r="1.4"/><circle cx="5" cy="8" r="1.4"/><circle cx="11" cy="8" r="1.4"/><circle cx="5" cy="13" r="1.4"/><circle cx="11" cy="13" r="1.4"/></svg>'; bh.hidden = true;
+const dropLine = document.createElement('div'); dropLine.className = 'dropline'; dropLine.hidden = true;
+$('.paper').append(bh, dropLine);
+let bhBlock = null;
+function showHandle(b) { if (!b || b.nodeType !== 1 || b.parentNode !== ed) { return; } bhBlock = b; bh.hidden = false; bh.style.top = (b.offsetTop + Math.min(6, b.offsetHeight / 2 - 12)) + 'px'; bh.style.left = (ed.offsetLeft - 34) + 'px'; }
+ed.addEventListener('mousemove', e => { const b = topBlock(e.target); if (b && b !== bhBlock) showHandle(b); });
+document.addEventListener('selectionchange', () => { if (matchMedia('(hover: none)').matches) { const s = getSelection(); if (s.anchorNode && ed.contains(s.anchorNode)) showHandle(topBlock(s.anchorNode)); } });
+let drag = null;
+bh.addEventListener('pointerdown', e => { if (!bhBlock) return; e.preventDefault(); bh.setPointerCapture(e.pointerId); drag = { b: bhBlock, y: e.clientY, moved: false, target: null, after: false }; });
+bh.addEventListener('pointermove', e => {
+  if (!drag) return; if (!drag.moved && Math.abs(e.clientY - drag.y) < 5) return; drag.moved = true; drag.b.classList.add('dragging');
+  const blocks = [...ed.children].filter(x => x !== drag.b); let t = blocks[blocks.length - 1], after = true;
+  for (const x of blocks) { const r = x.getBoundingClientRect(); if (e.clientY < r.top + r.height / 2) { t = x; after = false; break; } }
+  drag.target = t; drag.after = after; if (!t) return; dropLine.hidden = false; dropLine.style.top = (after ? t.offsetTop + t.offsetHeight + 2 : t.offsetTop - 3) + 'px'; dropLine.style.left = ed.offsetLeft + 'px'; dropLine.style.width = ed.offsetWidth + 'px';
+  const pp = $('.paper').getBoundingClientRect(); if (e.clientY < pp.top + 60) $('.paper').scrollTop -= 12; else if (e.clientY > pp.bottom - 60) $('.paper').scrollTop += 12;
+});
+bh.addEventListener('pointerup', async () => {
+  const d = drag; drag = null; dropLine.hidden = true; if (!d) return; d.b.classList.remove('dragging');
+  if (d.moved && d.target) { d.after ? d.target.after(d.b) : d.target.before(d.b); Snd.play('move'); ed.dispatchEvent(new Event('input')); showHandle(d.b); d.b.classList.add('pop'); return; }
+  const b = d.b, r = await sheet('Blocco', [{ id: 'up', label: 'Sposta su', off: !b.previousElementSibling }, { id: 'down', label: 'Sposta giù', off: !b.nextElementSibling }, { id: 'dup', label: 'Duplica' }, { sep: 1 }, { id: 'p', label: 'Trasforma in testo' }, { id: 'h1', label: 'Trasforma in titolo' }, { id: 'h2', label: 'Trasforma in sottotitolo' }, { sep: 1 }, { id: 'del', label: 'Elimina blocco', danger: 1 }]);
+  if (!r) return;
+  if (r === 'up') b.previousElementSibling?.before(b); else if (r === 'down') b.nextElementSibling?.after(b); else if (r === 'dup') b.after(b.cloneNode(true));
+  else if (r === 'del') { b.remove(); bh.hidden = true; Snd.play('del'); }
+  else { const n = document.createElement(r); n.innerHTML = b.innerHTML.replace(/<\/?(h1|h2|p)>/g, ''); b.replaceWith(n); }
+  if (r !== 'del') Snd.play('move'); ed.dispatchEvent(new Event('input'));
+});
 
 const MAGIE = [
   { id: 'flash', name: 'Flash card', desc: 'Ogni capitolo diventa una carta: davanti il titolo, dietro il contenuto. Girale, scorrile o mescolale per studiare.',
