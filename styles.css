@@ -1102,3 +1102,5 @@ a.lk.dbl{background:var(--fill);border-radius:6px;padding:0 6px}
 .nvbar{width:100%;height:8px;border-radius:99px;background:var(--fill);overflow:hidden}
 .nvbar span{display:block;height:100%;background:var(--tint-fill);transition:width .3s}
 @media (max-width:760px){.rdbar{bottom:calc(10px + var(--sab))}}
+.rdbar .prate,.player .prate{color:var(--label-2)}
+.rdbar .prate input,.player .prate input{accent-color:var(--tint)}

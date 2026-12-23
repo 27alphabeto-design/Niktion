@@ -2977,6 +2977,10 @@ function rdUI() {
   if (ui.bookTab === 'voice' && !$('#reader').hidden && book(ui.sel.id)) MAGIC_RENDER.voice(book(ui.sel.id));
   const bar = $('#rdBar'); if (!bar) return; const show = RD.src?.kind === 'note' && RD.items.length;
   bar.hidden = !show; if (!show) return; const it = RD.items[RD.idx];
+  const sig = (RD.opts ? 1 : 0) + '|' + RD.installed + '|' + RD.loading + '|' + voiceChoice();
+  if (bar.dataset.sig === sig && bar.firstElementChild) { const pb = bar.querySelector('[data-rd=play]'); pb.setAttribute('aria-label', RD.on ? 'Pausa' : 'Leggi'); pb.innerHTML = RD.on ? '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>';
+    bar.querySelector('.rdnow small').textContent = `${RD.src.title || 'Nota'} · ${RD.idx + 1} di ${RD.items.length}`; bar.querySelector('.rdnow p').textContent = it?.t || ''; bar.querySelector('.fcprog span').style.width = (RD.idx / RD.items.length) * 100 + '%'; { const o = bar.querySelector('.rdopts output'), r = rate(); if (o) { o.textContent = fmtR(r); bar.querySelector('[data-rdrate]').value = r; bar.querySelectorAll('[data-rdpre]').forEach(b => b.classList.toggle('solid', Math.abs(+b.dataset.rdpre - r) < .01)); } } if (RD.loading) { const nb = bar.querySelector('.nvbar span'); if (nb) nb.style.width = (RD.pct || 2) + '%'; } rdMedia(it); return; }
+  bar.dataset.sig = sig; rdMedia(it);
   bar.innerHTML = `<div class="rdtop"><button class="round" data-rd="back" aria-label="Frase precedente">‹</button><button class="round play" data-rd="play" aria-label="${RD.on ? 'Pausa' : 'Leggi'}">${RD.on ? '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>'}</button><button class="round" data-rd="fwd" aria-label="Frase successiva">›</button>
     <div class="rdnow"><small>${esc(RD.src.title || 'Nota')} · ${RD.idx + 1} di ${RD.items.length}</small><p>${esc(it?.t || '')}</p></div><button class="round" data-rd="opts" aria-label="Voce e velocità" aria-expanded="${!!RD.opts}">⚙︎</button><button class="round" data-rd="x" aria-label="Chiudi">✕</button></div>
     <div class="fcprog"><span style="width:${(RD.idx / RD.items.length) * 100}%"></span></div>
@@ -2994,8 +2998,11 @@ document.addEventListener('input', e => { const r = e.target.closest?.('[data-rd
 document.addEventListener('change', e => { const s = e.target.closest?.('[data-rdvoice]'); if (!s) return; prefs().ttsVoice = s.value; save(); RD.buf.clear(); if (RD.on) rdSpeak(); Snd.play('tap'); });
 window.speechSynthesis?.addEventListener?.('voiceschanged', () => rdUI());
 nvInstalled().then(() => nvAvail()).then(() => rdUI());
+function rdMedia(it) { const ms = navigator.mediaSession; if (!ms || !RD.src) return; try {
+  if (!rdMedia.set) { rdMedia.set = 1; ms.setActionHandler('play', () => !RD.on && rdToggle()); ms.setActionHandler('pause', () => RD.on && rdToggle()); ms.setActionHandler('nexttrack', () => rdSkip(1)); ms.setActionHandler('previoustrack', () => rdSkip(-1)); }
+  ms.metadata = new MediaMetadata({ title: RD.src.title || 'Niktion', artist: 'Niktion · lettura', album: it?.t?.slice(0, 80) || '' }); ms.playbackState = RD.on ? 'playing' : 'paused'; } catch (e) {} }
 function readNote(n) { const items = readItems(n.html, 0, n.title || (n.day ? dayTitle(n.day) : '')); if (!items.length) { toast('Non c’è testo da leggere'); return; } rdLoad(items, { kind: 'note', id: n.id, title: titleOf(n) }); RD.opts = false; rdSpeak(); }
-MORE.push(n => ({ id: 'read', label: 'Ascolta la nota', sub: 'Lettura ad alta voce', off: n.secret && !Vault.plain.get(n.id) }));
+MORE.splice(1, 0, n => ({ id: 'read', label: 'Ascolta la nota', sub: 'Lettura ad alta voce, con voce e velocità regolabili', off: n.secret && !Vault.plain.get(n.id) }));
 MORE_ACT.read = n => readNote(n.secret ? { ...n, html: Vault.plain.get(n.id)?.html || '' } : n);
 CMDS.push({ id: 'read', l: 'Ascolta la nota aperta', k: 'leggi voce ad alta voce audio', run: () => cur() ? readNote(cur()) : toast('Apri prima una nota') });
 /* libri: capitolo per capitolo */
