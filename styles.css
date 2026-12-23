@@ -1083,3 +1083,22 @@ a.lk.dbl{background:var(--fill);border-radius:6px;padding:0 6px}
 .brand{gap:6px}.brand>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (min-width:761px){.brand{font-size:20px}.brand .gear{width:30px;height:30px}.brand .gear+.gear{margin-left:-4px}}
 @media (min-width:761px){.brand{gap:4px;padding-inline:6px}.brand>svg:first-child{width:26px;height:26px}.brand .gear{width:28px;height:28px}.brand .gear svg{width:18px!important;height:18px!important}.brand>span{margin-left:4px}}
+
+/* ===== Lettura ad alta voce ===== */
+.rdbar{position:fixed;z-index:43;left:50%;transform:translateX(-50%);bottom:calc(16px + var(--sab));width:min(560px,calc(100vw - 20px));background:var(--bg);border-radius:20px;box-shadow:0 18px 50px rgba(0,0,0,.25),0 0 0 .5px var(--sep);padding:10px 12px 8px;animation:toastIn var(--d3) var(--bounce)}
+.rdtop{display:flex;align-items:center;gap:6px}
+.rdtop .round{width:34px;height:34px;font-size:18px;flex:none}
+.rdtop .round.play{width:44px;height:44px;background:var(--tint-fill);color:#fff}
+.rdtop .round svg{width:18px;height:18px;fill:currentColor;stroke:currentColor;stroke-width:2}
+.rdnow{flex:1;min-width:0}.rdnow small{color:var(--label-2);font:12px var(--sf)}
+.rdnow p{margin:2px 0 0;font:15px/1.35 var(--serif,var(--sf));display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rdbar .fcprog{margin-top:8px}
+.rdopts{margin-top:10px;display:grid;gap:8px}
+.rdopts .srow,.player .vrow{background:var(--bg-2);border-radius:12px}
+.vsel{max-width:64%;border:0;background:none;color:var(--tint);font:15px var(--sf);text-align:right}
+.prate output{min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.rpre{display:flex;gap:6px;flex-wrap:wrap}
+.nvrow{display:grid;gap:6px;justify-items:start}.nvrow small{color:var(--label-2);font:12px var(--sf)}
+.nvbar{width:100%;height:8px;border-radius:99px;background:var(--fill);overflow:hidden}
+.nvbar span{display:block;height:100%;background:var(--tint-fill);transition:width .3s}
+@media (max-width:760px){.rdbar{bottom:calc(10px + var(--sab))}}

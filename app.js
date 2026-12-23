@@ -2857,55 +2857,177 @@ $('#book').addEventListener('click', e => {
   MAGIC_RENDER.quiz(b);
 });
 
-/* ================= ASCOLTA (lettura ad alta voce) ================= */
-const TTS = { on: false, q: [], idx: 0, token: 0, rate: 1, bookId: null };
-const ttsOk = () => 'speechSynthesis' in window;
-const ttsVoice = () => { const vs = speechSynthesis.getVoices().filter(v => /^it/i.test(v.lang)); return vs.find(v => /premium|enhanced|siri/i.test(v.name)) || vs[0] || null; };
-function ttsBuild(b, from) {
-  TTS.q = []; TTS.bookId = b.id;
-  chapterViews(b).slice(from).forEach(x => {
-    if (!x.v) return;
-    TTS.q.push({ k: x.k, t: `Capitolo ${x.k + 1}. ${x.v.title || 'Senza titolo'}.` });
-    let buf = ''; (strip(x.v.html).match(/[^.!?…]+[.!?…]*\s*/g) || []).forEach(s => { if ((buf + s).length > 220 && buf) { TTS.q.push({ k: x.k, t: buf.trim() }); buf = ''; } buf += s; });
-    if (buf.trim()) TTS.q.push({ k: x.k, t: buf.trim() });
+/* ================= ASCOLTA (lettura ad alta voce) =================
+   Due motori: la voce naturale “Paola” (Piper, rete neurale che gira sul dispositivo, in un worker)
+   e le voci di sistema. Il testo viene diviso in frasi; tra una frase e l'altra una pausa che
+   dipende dalla punteggiatura e dalla struttura (titoli, paragrafi, elenchi). */
+const PAOLA = { model: 'https://huggingface.co/rhasspy/piper-voices/resolve/main/it/it_IT/paola/medium/it_IT-paola-medium.onnx' };
+PAOLA.cfg = PAOLA.model + '.json';
+const RD = { items: [], idx: 0, on: false, src: null, token: 0, buf: new Map(), w: null, ready: false, loading: false, prog: {}, avail: null, installed: null, ac: null, node: null, timer: null, wait: new Map() };
+const ttsOk = () => 'speechSynthesis' in window || RD.installed;
+const rate = () => prefs().ttsRate || 1;
+const fmtR = r => String(Math.round(r * 100) / 100).replace('.', ',') + '×';
+/* —— testo: pulizia e divisione in frasi —— */
+const ABBR = [[/\bp\.\s?es\./gi, 'per esempio'], [/\bad es\./gi, 'ad esempio'], [/\bes\.(?=\s)/gi, 'esempio'], [/\b(ecc|etc)\.(?=\s+[A-ZÀ-Ý]|\s*$)/g, 'eccetera.'], [/\b(ecc|etc)\./gi, 'eccetera'], [/\bpagg\./gi, 'pagine'], [/\bpag\./gi, 'pagina'], [/\bcap\./gi, 'capitolo'], [/\bsig\.ra\b/gi, 'signora'], [/\bsig\./gi, 'signor'], [/\bdott\.ssa\b/gi, 'dottoressa'], [/\bdott\./gi, 'dottor'], [/\bprof\.ssa\b/gi, 'professoressa'], [/\bprof\./gi, 'professor'], [/\bavv\./gi, 'avvocato'], [/\bing\./gi, 'ingegner'], [/\btel\./gi, 'telefono'], [/\bcfr\./gi, 'confronta'], [/\bca\.(?=\s*\d)/gi, 'circa'], [/\bn\.\s?(?=\d)/gi, 'numero '], [/\bvs\.?(?=\s)/gi, 'contro'], [/\bnb\b/gi, 'nota bene'], [/\bpp\.\s?(?=\d)/gi, 'pagine ']];
+function nrm(t) {
+  t = t.replace(/https?:\/\/\S+|www\.\S+/g, ' un link ').replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/\.{3}/g, '…');
+  ABBR.forEach(([r, w]) => t = t.replace(r, w));
+  t = t.replace(/(\d)\.(\d{3})\b/g, '$1$2').replace(/(\d)[.,](\d)/g, '$1 virgola $2').replace(/\b(\d{1,2}):(\d{2})\b/g, (_, h, m) => m === '00' ? h : `${h} e ${+m}`)
+    .replace(/€\s?(\d[\d.,]*)/g, '$1 euro').replace(/(\d)\s?€/g, '$1 euro').replace(/(\d)\s?%/g, '$1 per cento').replace(/\s&\s/g, ' e ').replace(/(\w)\s?\+\s?(\w)/g, '$1 più $2')
+    .replace(/\s[–—]\s/g, ', ').replace(/^[\s•·\-–—*>]+/, '').replace(/[#*_~`|<>[\]{}]/g, ' ').replace(/\s+/g, ' ').trim();
+  return t;
+}
+const PZ = { '…': 600, '?': 440, '!': 440, '.': 400, ';': 260, ':': 280, ',': 140 };
+function rdSentences(t, endPause, k) {
+  const out = []; (nrm(t).match(/[^.!?…;:]+(?:[.!?…]+["»”’)]*|[;:]|$)/g) || []).forEach(x => {
+    x = x.trim(); if (!x) return; const prev = out[out.length - 1];
+    if (prev && !/[\p{L}\p{N}]/u.test(x)) { prev.t += ' ' + x; return; }
+    out.push({ t: x, k, pause: PZ[(x.match(/[.!?…;:,](?=["»”’)]*$)/) || [''])[0]] ?? 300 });
   });
-  TTS.idx = 0;
+  const fin = []; out.forEach(o => { if (o.t.length <= 320) return fin.push(o); let buf = ''; o.t.split(/(?<=,)\s/).forEach(c => { if ((buf + ' ' + c).length > 260 && buf) { fin.push({ t: buf.trim(), k, pause: 160 }); buf = ''; } buf += ' ' + c; }); if (buf.trim()) fin.push({ t: buf.trim(), k, pause: o.pause }); });
+  if (fin.length) fin[fin.length - 1].pause = Math.max(fin[fin.length - 1].pause, endPause); return fin;
 }
-function ttsSpeak() {
-  const my = ++TTS.token; speechSynthesis.cancel();
-  if (TTS.idx >= TTS.q.length) { TTS.on = false; ttsUI(); return; }
-  const u = new SpeechSynthesisUtterance(TTS.q[TTS.idx].t); u.lang = 'it-IT'; u.voice = ttsVoice(); u.rate = TTS.rate;
-  u.onend = () => { if (my !== TTS.token || !TTS.on) return; TTS.idx++; ttsSpeak(); };
-  u.onerror = () => { if (my !== TTS.token) return; TTS.on = false; ttsUI(); };
-  speechSynthesis.speak(u); ttsUI();
+function readItems(html, k = 0, title) {
+  const d = document.createElement('div'), out = []; d.innerHTML = html || '';
+  if (title) out.push(...rdSentences(title.replace(/[.!?]*$/, '.'), 800, k).map(x => ({ ...x, h: 1 })));
+  const walk = el => [...el.children].forEach(c => { const tg = c.tagName;
+    if (/^H[1-4]$/.test(tg)) { const t = c.textContent.trim(); if (t) out.push(...rdSentences(t.replace(/[.!?:]*$/, '.'), 700, k).map(x => ({ ...x, h: 1 }))); }
+    else if (tg === 'UL' || tg === 'OL') { [...c.children].forEach((li, i, a) => { const t = li.textContent.trim(); if (t) out.push(...rdSentences((tg === 'OL' ? (i + 1) + '. ' : '') + t.replace(/[^.!?…:;]$/, '$&.'), i === a.length - 1 ? 550 : 380, k)); }); }
+    else if (tg === 'FIGURE') { if (c.classList.contains('yt')) out.push({ t: 'Video: ' + (c.dataset.title || 'senza titolo') + '.', k, pause: 450 }); }
+    else if (tg === 'HR') { if (out.length) out[out.length - 1].pause = 900; }
+    else if (tg === 'TABLE' || tg === 'IMG' || tg === 'AUDIO') {}
+    else if (tg === 'DIV' && c.children.length && !c.matches('.callout')) walk(c);
+    else { const t = c.textContent.trim(); if (t) out.push(...rdSentences(t, tg === 'BLOCKQUOTE' ? 650 : 550, k)); } });
+  walk(d); if (!d.children.length && d.textContent.trim()) out.push(...rdSentences(d.textContent, 550, k));
+  return out;
 }
-function ttsStop() { TTS.on = false; TTS.token++; if (ttsOk()) speechSynthesis.cancel(); ttsUI(); }
-function ttsUI() { if (ui.bookTab === 'voice' && !$('#reader').hidden && book(ui.sel.id)) MAGIC_RENDER.voice(book(ui.sel.id)); }
+/* —— voci disponibili —— */
+const sysVoices = () => (window.speechSynthesis?.getVoices() || []).filter(v => /^it/i.test(v.lang)).sort((a, b) => vscore(b) - vscore(a));
+const vscore = v => (/premium/i.test(v.name) ? 6 : /enhanced|migliorat/i.test(v.name) ? 5 : /siri/i.test(v.name) ? 4 : /neural|natural|online/i.test(v.name) ? 4 : /google/i.test(v.name) ? 3 : 0) + (v.localService ? 0.5 : 0);
+function voiceChoice() { const p = prefs().ttsVoice; if (p === 'paola' && RD.installed) return 'paola'; if (p && p !== 'paola' && sysVoices().some(v => v.voiceURI === p)) return p; return RD.installed ? 'paola' : sysVoices()[0]?.voiceURI || ''; }
+async function nvAvail() { if (RD.avail != null) return RD.avail; try { RD.avail = location.protocol.startsWith('http') && !!window.Worker && !!window.caches && (await fetch('vendor/piper/worker.js', { method: 'HEAD', cache: 'no-store' })).ok; } catch (e) { RD.avail = false; } return RD.avail; }
+async function nvInstalled() { if (RD.installed != null) return RD.installed; try { const c = await caches.open('niktion-voice-v1'); RD.installed = !!(await c.match(PAOLA.model)); } catch (e) { RD.installed = false; } return RD.installed; }
+function nvWorker() {
+  if (RD.w) return RD.w; const w = RD.w = new Worker('vendor/piper/worker.js');
+  w.onmessage = ({ data: m }) => {
+    if (m.type === 'progress') { RD.prog[m.url] = [m.got, m.total]; const g = Object.values(RD.prog).reduce((a, x) => a + x[0], 0); RD.pct = Math.min(99, Math.round(g / 92e6 * 100)); rdUI(); }
+    else if (m.type === 'ready') { RD.ready = true; RD.loading = false; RD.installed = true; RD.sr = m.sr; RD.wait.get('init')?.res(); rdUI(); }
+    else if (m.type === 'audio') { const p = RD.wait.get(m.id); RD.wait.delete(m.id); p?.res(m); }
+    else if (m.type === 'error') { const p = RD.wait.get(m.id ?? 'init'); RD.wait.delete(m.id ?? 'init'); if (p) p.rej(new Error(m.msg)); else { RD.loading = false; toast('Voce: ' + m.msg); rdUI(); } }
+  };
+  w.onerror = e => { RD.loading = false; RD.wait.get('init')?.rej(new Error(e.message || 'errore del motore vocale')); };
+  return w;
+}
+function nvInit() { if (RD.ready) return Promise.resolve(); if (RD.initP) return RD.initP; RD.loading = true; rdUI();
+  RD.initP = new Promise((res, rej) => { RD.wait.set('init', { res, rej }); nvWorker().postMessage({ type: 'init', model: PAOLA.model, cfg: PAOLA.cfg }); }).finally(() => { RD.wait.delete('init'); RD.initP = null; });
+  return RD.initP; }
+let nvSeq = 0;
+function nvSynth(i) {
+  const key = i + '|' + rate(); if (RD.buf.has(key)) return RD.buf.get(key);
+  const p = nvInit().then(() => new Promise((res, rej) => { const id = ++nvSeq; RD.wait.set(id, { res, rej }); RD.w.postMessage({ type: 'say', id, text: RD.items[i].t, ls: 1 / rate() }); }))
+    .then(m => { const ac = rdAC(), ab = ac.createBuffer(1, m.pcm.length, m.sr); ab.copyToChannel(m.pcm, 0); return ab; });
+  p.catch(() => RD.buf.delete(key)); RD.buf.set(key, p); return p;
+}
+const rdAC = () => RD.ac ||= new (window.AudioContext || window.webkitAudioContext)();
+async function nvInstall() {
+  if (!(await nvAvail())) { toast('La voce naturale si installa dall’app (27alphabeto-design.github.io), non dall’anteprima'); return; }
+  if (await dialog({ title: 'Installare la voce “Paola”?', text: 'È una voce neurale italiana che lavora interamente su questo dispositivo: il testo non viene mai inviato a nessuno.\n\nSi scaricano una volta circa 92 MB (motore 29 MB da Niktion, voce 63 MB da Hugging Face, licenza MIT). Meglio con il Wi-Fi. Dopo funziona anche offline.', ok: 'Installa' }) !== '__ok') return;
+  RD.prog = {}; RD.pct = 0; try { navigator.storage?.persist?.(); } catch (e) {}
+  try { await nvInit(); prefs().ttsVoice = 'paola'; save(); Snd.play('done'); toast('Voce Paola installata'); } catch (e) { toast('Installazione non riuscita: ' + e.message); RD.w?.terminate(); RD.w = null; RD.ready = false; }
+  rdUI();
+}
+async function nvRemove() { if (await dialog({ title: 'Rimuovere la voce Paola?', text: 'Libera circa 92 MB. Potrai reinstallarla quando vuoi.', ok: 'Rimuovi', danger: true }) !== '__ok') return; rdStop(); try { await caches.delete('niktion-voice-v1'); } catch (e) {} RD.w?.terminate(); RD.w = null; RD.ready = false; RD.installed = false; if (prefs().ttsVoice === 'paola') delete prefs().ttsVoice; save(); rdUI(); }
+/* —— riproduzione —— */
+function rdLoad(items, src) { rdStop(); RD.items = items; RD.idx = 0; RD.src = src; RD.buf.clear(); }
+function rdStop() { RD.on = false; RD.token++; clearTimeout(RD.timer); try { RD.node?.stop(); } catch (e) {} RD.node = null; try { window.speechSynthesis?.cancel(); } catch (e) {} rdUI(); }
+function rdNext(my, pauseMs) { clearTimeout(RD.timer); RD.timer = setTimeout(() => { if (my !== RD.token || !RD.on) return; RD.idx++; rdSpeak(); }, pauseMs / Math.max(.6, rate())); }
+async function rdSpeak() {
+  const my = ++RD.token; clearTimeout(RD.timer); try { RD.node?.stop(); } catch (e) {} try { window.speechSynthesis?.cancel(); } catch (e) {}
+  if (RD.idx >= RD.items.length) { RD.on = false; RD.idx = 0; rdUI(); Snd.play('done'); return; }
+  RD.on = true; rdUI(); const it = RD.items[RD.idx], vc = voiceChoice();
+  if (vc === 'paola') {
+    try { const ab = await nvSynth(RD.idx); if (my !== RD.token) return; for (let j = 1; j <= 2; j++) if (RD.idx + j < RD.items.length) nvSynth(RD.idx + j).catch(() => {});
+      const ac = rdAC(); if (ac.state === 'suspended') await ac.resume(); const n = RD.node = ac.createBufferSource(); n.buffer = ab; const g = ac.createGain(); g.gain.value = 1; n.connect(g).connect(ac.destination);
+      n.onended = () => { if (my === RD.token && RD.on) rdNext(my, it.pause); }; n.start();
+      for (const k of RD.buf.keys()) if (+k.split('|')[0] < RD.idx - 1) RD.buf.delete(k);
+    } catch (e) { if (my !== RD.token) return; RD.on = false; toast('La voce Paola non è riuscita a leggere: uso la voce del dispositivo'); prefs().ttsVoice = sysVoices()[0]?.voiceURI || ''; rdUI(); }
+    return;
+  }
+  if (!window.speechSynthesis) { RD.on = false; rdUI(); toast('Questo browser non sa leggere ad alta voce'); return; }
+  const u = new SpeechSynthesisUtterance(it.t); u.lang = 'it-IT'; const v = sysVoices().find(x => x.voiceURI === vc); if (v) u.voice = v; u.rate = rate() * (it.h ? .94 : 1); u.pitch = 1;
+  u.onend = () => { if (my === RD.token && RD.on) rdNext(my, it.pause); };
+  u.onerror = e => { if (my !== RD.token || e.error === 'interrupted' || e.error === 'canceled') return; RD.on = false; rdUI(); };
+  speechSynthesis.speak(u);
+}
+function rdToggle() { if (RD.on) { rdStop(); return; } if (!RD.items.length) return; if (RD.ac?.state === 'suspended') RD.ac.resume(); rdSpeak(); }
+function rdSkip(d) { if (!RD.items.length) return; RD.idx = Math.max(0, Math.min(RD.items.length - 1, RD.idx + d)); if (RD.on) rdSpeak(); else rdUI(); }
+function rdSetRate(r) { prefs().ttsRate = Math.round(r * 100) / 100; save(); RD.buf.clear(); if (RD.on && voiceChoice() === 'paola') for (let j = 1; j <= 2; j++) if (RD.idx + j < RD.items.length) nvSynth(RD.idx + j).catch(() => {}); }
+/* —— interfaccia condivisa: barra di lettura per le note, pannello per i libri —— */
+function voiceOpts() {
+  const vc = voiceChoice(), sv = sysVoices();
+  return `<select class="vsel" data-rdvoice aria-label="Voce di lettura">${RD.installed ? `<option value="paola"${vc === 'paola' ? ' selected' : ''}>Paola · voce naturale</option>` : ''}${sv.map(v => `<option value="${esc(v.voiceURI)}"${vc === v.voiceURI ? ' selected' : ''}>${esc(v.name.replace(/\s*\(.*?\)\s*/g, ' ').trim())}${vscore(v) >= 4 ? ' · alta qualità' : ''}</option>`).join('')}${!RD.installed && !sv.length ? '<option>Nessuna voce italiana</option>' : ''}</select>`;
+}
+function rateCtl() { const r = rate(); return `<label class="prate">Velocità <input type="range" data-rdrate min="0.5" max="2" step="0.05" value="${r}" aria-label="Velocità di lettura"><output>${fmtR(r)}</output></label><div class="rpre">${[0.8, 1, 1.25, 1.5].map(x => `<button class="pill${Math.abs(x - r) < .01 ? ' solid' : ''}" data-rdpre="${x}">${String(x).replace('.', ',')}×</button>`).join('')}</div>`; }
+function installRow() {
+  if (RD.loading) return `<div class="nvrow"><div class="nvbar"><span style="width:${RD.pct || 2}%"></span></div><small>Installo la voce Paola… ${RD.pct || 0}%</small></div>`;
+  if (RD.installed) return `<p class="mnote">Voce naturale Paola installata: lavora sul dispositivo, anche offline. <button class="wlink inl" data-rdrm>Rimuovi</button></p>`;
+  return RD.avail === false ? '<p class="mnote">La voce naturale Paola si installa dall’app installata, non da questa anteprima.</p>' : `<div class="nvrow"><button class="pill solid" data-rdinst>Installa la voce naturale Paola</button><small>Voce neurale italiana, 92 MB una volta sola. Il testo resta sul dispositivo.</small></div>`;
+}
+function rdUI() {
+  if (ui.bookTab === 'voice' && !$('#reader').hidden && book(ui.sel.id)) MAGIC_RENDER.voice(book(ui.sel.id));
+  const bar = $('#rdBar'); if (!bar) return; const show = RD.src?.kind === 'note' && RD.items.length;
+  bar.hidden = !show; if (!show) return; const it = RD.items[RD.idx];
+  bar.innerHTML = `<div class="rdtop"><button class="round" data-rd="back" aria-label="Frase precedente">‹</button><button class="round play" data-rd="play" aria-label="${RD.on ? 'Pausa' : 'Leggi'}">${RD.on ? '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>'}</button><button class="round" data-rd="fwd" aria-label="Frase successiva">›</button>
+    <div class="rdnow"><small>${esc(RD.src.title || 'Nota')} · ${RD.idx + 1} di ${RD.items.length}</small><p>${esc(it?.t || '')}</p></div><button class="round" data-rd="opts" aria-label="Voce e velocità" aria-expanded="${!!RD.opts}">⚙︎</button><button class="round" data-rd="x" aria-label="Chiudi">✕</button></div>
+    <div class="fcprog"><span style="width:${(RD.idx / RD.items.length) * 100}%"></span></div>
+    ${RD.opts ? `<div class="rdopts">${rateCtl()}<div class="srow"><span>Voce</span>${voiceOpts()}</div>${installRow()}</div>` : ''}`;
+}
+document.addEventListener('click', e => {
+  const q = s => e.target.closest(s); let b;
+  if (!q('#rdBar,#book')) return;
+  if ((b = q('[data-rd]'))) { const k = b.dataset.rd; if (k === 'play') rdToggle(); else if (k === 'back') rdSkip(-1); else if (k === 'fwd') rdSkip(1); else if (k === 'x') { rdStop(); RD.src = null; RD.items = []; rdUI(); } else if (k === 'opts') { RD.opts = !RD.opts; nvAvail().then(rdUI); } }
+  else if ((b = q('[data-rdpre]'))) { rdSetRate(+b.dataset.rdpre); rdUI(); }
+  else if (q('[data-rdinst]')) nvInstall();
+  else if (q('[data-rdrm]')) nvRemove();
+});
+document.addEventListener('input', e => { const r = e.target.closest?.('[data-rdrate]'); if (!r) return; const v = +r.value; r.nextElementSibling.textContent = fmtR(v); rdSetRate(v); });
+document.addEventListener('change', e => { const s = e.target.closest?.('[data-rdvoice]'); if (!s) return; prefs().ttsVoice = s.value; save(); RD.buf.clear(); if (RD.on) rdSpeak(); Snd.play('tap'); });
+window.speechSynthesis?.addEventListener?.('voiceschanged', () => rdUI());
+nvInstalled().then(() => nvAvail()).then(() => rdUI());
+function readNote(n) { const items = readItems(n.html, 0, n.title || (n.day ? dayTitle(n.day) : '')); if (!items.length) { toast('Non c’è testo da leggere'); return; } rdLoad(items, { kind: 'note', id: n.id, title: titleOf(n) }); RD.opts = false; rdSpeak(); }
+MORE.push(n => ({ id: 'read', label: 'Ascolta la nota', sub: 'Lettura ad alta voce', off: n.secret && !Vault.plain.get(n.id) }));
+MORE_ACT.read = n => readNote(n.secret ? { ...n, html: Vault.plain.get(n.id)?.html || '' } : n);
+CMDS.push({ id: 'read', l: 'Ascolta la nota aperta', k: 'leggi voce ad alta voce audio', run: () => cur() ? readNote(cur()) : toast('Apri prima una nota') });
+/* libri: capitolo per capitolo */
+function ttsBuild(b, from) { const items = []; chapterViews(b).slice(from).forEach(x => { if (x.v) items.push(...readItems(x.v.html, x.k, `Capitolo ${x.k + 1}. ${x.v.title || 'Senza titolo'}`)); }); rdLoad(items, { kind: 'book', id: b.id, title: b.title }); }
+function ttsStop() { rdStop(); }
+const ttsUI = rdUI;
 MAGIC_RENDER.voice = b => {
-  if (!ttsOk()) { $('#book').innerHTML = `<div class="mhead"><div><small>Ascolta</small><h2>${esc(b.title)}</h2></div></div><div class="mempty">Questo browser non sa leggere ad alta voce.</div>`; return; }
-  const mine = TTS.bookId === b.id, cur = mine ? TTS.q[TTS.idx] : null, items = chapterViews(b);
+  if (!ttsOk() && !RD.avail) { $('#book').innerHTML = `<div class="mhead"><div><small>Ascolta</small><h2>${esc(b.title)}</h2></div></div><div class="mempty">Questo browser non sa leggere ad alta voce.</div>${installRow()}`; return; }
+  const mine = RD.src?.kind === 'book' && RD.src.id === b.id, cur = mine ? RD.items[RD.idx] : null, items = chapterViews(b);
   $('#book').innerHTML = `<div class="mhead"><div><small>Ascolta</small><h2>${esc(b.title)}</h2></div></div>
     <div class="player">
       <div class="pnow">${cur ? `<small>Capitolo ${cur.k + 1}</small><p>${esc(cur.t)}</p>` : '<small>Pronto</small><p>Premi play per ascoltare il libro dall’inizio, oppure scegli un capitolo qui sotto.</p>'}</div>
       <div class="pctl">
         <button class="round" data-tts="back" aria-label="Frase precedente"><svg viewBox="0 0 24 24"><path d="M11 18l-6-6 6-6M19 18l-6-6 6-6"/></svg></button>
-        <button class="round play" data-tts="play" aria-label="${TTS.on && mine ? 'Pausa' : 'Riproduci'}">${TTS.on && mine ? '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>'}</button>
+        <button class="round play" data-tts="play" aria-label="${RD.on && mine ? 'Pausa' : 'Riproduci'}">${RD.on && mine ? '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>'}</button>
         <button class="round" data-tts="fwd" aria-label="Frase successiva"><svg viewBox="0 0 24 24"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg></button>
       </div>
-      <label class="prate">Velocità <input type="range" id="ttsRate" min="0.6" max="1.6" step="0.1" value="${TTS.rate}"><span>${TTS.rate.toFixed(1)}×</span></label>
-      ${mine && TTS.q.length ? `<div class="fcprog"><span style="width:${TTS.idx / TTS.q.length * 100}%"></span></div>` : ''}
+      ${rateCtl()}
+      <div class="srow vrow"><span>Voce</span>${voiceOpts()}</div>
+      ${installRow()}
+      ${mine && RD.items.length ? `<div class="fcprog"><span style="width:${RD.idx / RD.items.length * 100}%"></span></div>` : ''}
     </div>
     <h3 class="mlab">Capitoli</h3>
     <div class="chs">${items.map(x => `<div class="ch${cur && cur.k === x.k ? ' playing' : ''}"><span class="chn">${x.k + 1}</span><span class="cht">${esc(x.v ? x.v.title || 'Senza titolo' : 'Capitolo segreto')}</span>${x.v ? `<button class="mv" data-tts="ch" data-k="${x.k}" aria-label="Ascolta dal capitolo ${x.k + 1}"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button>` : ''}</div>`).join('')}</div>
-    <p class="mnote">La voce è quella del dispositivo: su iPhone puoi scaricare voci italiane migliori in Impostazioni › Accessibilità › Contenuto letto › Voci.</p>`;
+    <p class="mnote">Le pause seguono la punteggiatura: virgole brevi, punti e due punti più lunghi, pausa ampia tra paragrafi e titoli. Su iPhone puoi aggiungere voci di sistema migliori in Impostazioni › Accessibilità › Contenuto letto › Voci.</p>`;
 };
 $('#book').addEventListener('click', e => {
-  if (ui.bookTab !== 'voice') return; const a = e.target.closest('[data-tts]'); if (!a) return; const b = book(ui.sel.id), k = a.dataset.tts;
-  if (k === 'play') { if (TTS.on && TTS.bookId === b.id) { ttsStop(); return; } if (TTS.bookId !== b.id || TTS.idx >= TTS.q.length) ttsBuild(b, 0); TTS.on = true; ttsSpeak(); }
-  else if (k === 'ch') { ttsBuild(b, +a.dataset.k); TTS.on = true; ttsSpeak(); }
-  else if ((k === 'back' || k === 'fwd') && TTS.bookId === b.id) { TTS.idx = Math.max(0, Math.min(TTS.q.length - 1, TTS.idx + (k === 'fwd' ? 1 : -1))); if (TTS.on) ttsSpeak(); else ttsUI(); }
+  if (ui.bookTab !== 'voice') return; const a = e.target.closest('[data-tts]'); if (!a) return; const b = book(ui.sel.id), k = a.dataset.tts, mine = RD.src?.kind === 'book' && RD.src.id === b.id;
+  if (k === 'play') { if (RD.on && mine) { rdStop(); return; } if (!mine || !RD.items.length) ttsBuild(b, 0); rdSpeak(); }
+  else if (k === 'ch') { ttsBuild(b, +a.dataset.k); rdSpeak(); }
+  else if ((k === 'back' || k === 'fwd') && mine) rdSkip(k === 'fwd' ? 1 : -1);
 });
-$('#book').addEventListener('input', e => { if (e.target.id === 'ttsRate') { TTS.rate = +e.target.value; e.target.nextElementSibling.textContent = TTS.rate.toFixed(1) + '×'; if (TTS.on) ttsSpeak(); } });
 
 /* ================= SEGNALIBRO (progressi di lettura) ================= */
 const mins = h => Math.max(1, Math.round(words(strip(h)) / 200));
