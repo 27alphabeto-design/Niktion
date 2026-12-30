@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Niktion</title>
+<meta name="claude:search" content="Niktion è un'app per prendere appunti in stile Note di Apple, con cartelle per dividere le note, ricerca, file allegati e testo formattato con cinque font, titoli, allineamento e colori. Le note si possono raccogliere in libri, letti come un unico documento in cui ogni nota è un capitolo da riordinare. Include magie per i libri (flash card, quiz, assistente AI con Word e PDF, lettura ad alta voce, segnalibro), note segrete cifrate con password, backup, suoni, modalità giorno e notte e una rubrica di contatti da menzionare con @ e collegamenti tra note con #. Ha uno stile Apple con un marrone tabacco-cioccolato ed è installabile su iPhone e Mac.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4E2E1E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Niktion">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="mask-icon" href="logo.svg" color="#4E2E1E">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-view="list">
+
+
+<div id="splash" aria-hidden="true">
+  <div class="sp-logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Niktion">
+<defs>
+<radialGradient id="spBg" cx="28%" cy="12%" r="100%"><stop offset="0" stop-color="#7C5038"/><stop offset=".55" stop-color="#4E2E1E"/><stop offset="1" stop-color="#28160C"/></radialGradient>
+<linearGradient id="spAu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3DDAE"/><stop offset=".45" stop-color="#D6A86C"/><stop offset="1" stop-color="#A47240"/></linearGradient>
+</defs>
+<rect width="100" height="100" rx="22" fill="url(#spBg)"/>
+<rect x="8" y="8" width="84" height="84" rx="15" fill="none" stroke="url(#spAu)" stroke-width=".7" opacity=".6"/>
+<g fill="#F5E8D8">
+<rect x="29.2" y="27" width="3" height="46.4"/>
+<rect x="67.8" y="27" width="3" height="49"/>
+<rect x="22.5" y="26" width="17" height="1.6" rx=".4"/>
+<rect x="61" y="26" width="17" height="1.6" rx=".4"/>
+<rect x="23" y="72.4" width="16" height="1.6" rx=".4"/>
+</g>
+<path d="M29.2 26H39.8L70.8 76.4H60.2Z" fill="url(#spAu)"/>
+<circle cx="78.5" cy="21.5" r="1.3" fill="url(#spAu)"/>
+</svg></div>
+  <div class="sp-word"><span style="--i:0">N</span><span style="--i:1">i</span><span style="--i:2">k</span><span style="--i:3">t</span><span style="--i:4">i</span><span style="--i:5">o</span><span style="--i:6">n</span></div>
+  <div class="sp-line"></div>
+</div>
+
+
+<aside id="side">
+  <div class="brand">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Niktion">
+<defs>
+<radialGradient id="sbBg" cx="28%" cy="12%" r="100%"><stop offset="0" stop-color="#7C5038"/><stop offset=".55" stop-color="#4E2E1E"/><stop offset="1" stop-color="#28160C"/></radialGradient>
+<linearGradient id="sbAu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3DDAE"/><stop offset=".45" stop-color="#D6A86C"/><stop offset="1" stop-color="#A47240"/></linearGradient>
+</defs>
+<rect width="100" height="100" rx="22" fill="url(#sbBg)"/>
+<rect x="8" y="8" width="84" height="84" rx="15" fill="none" stroke="url(#sbAu)" stroke-width=".7" opacity=".6"/>
+<g fill="#F5E8D8">
+<rect x="29.2" y="27" width="3" height="46.4"/>
+<rect x="67.8" y="27" width="3" height="49"/>
+<rect x="22.5" y="26" width="17" height="1.6" rx=".4"/>
+<rect x="61" y="26" width="17" height="1.6" rx=".4"/>
+<rect x="23" y="72.4" width="16" height="1.6" rx=".4"/>
+</g>
+<path d="M29.2 26H39.8L70.8 76.4H60.2Z" fill="url(#sbAu)"/>
+<circle cx="78.5" cy="21.5" r="1.3" fill="url(#sbAu)"/>
+</svg>
+    <span>Niktion</span>
+    <button id="openVinyl" class="gear" aria-label="Vinili: la tua musica" title="Vinili"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.5" stroke-dasharray="2 3"/><circle cx="12" cy="12" r="1.6"/></svg></button>
+    <button id="openCmd" class="gear" aria-label="Cerca e comandi (⌘K)" title="Cerca e comandi (⌘K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+    <button id="openSet" class="gear" aria-label="Impostazioni" title="Impostazioni"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></button>
+  </div>
+  <nav id="nav"></nav>
+</aside>
+
+
+<section id="list">
+  <header class="lhead">
+    <button class="back" data-go="side"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Cartelle</button>
+    <div class="lrow">
+      <h1 id="ltitle">Tutte le note</h1>
+      <span class="hbtns"><button id="lockNow" class="round" hidden aria-label="Blocca le note segrete" title="Blocca le note segrete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 017.5-2"/></svg></button><button id="newSecret" class="round" aria-label="Nuova nota segreta" title="Nuova nota segreta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="13" height="10" rx="2"/><path d="M7 11V8a3.5 3.5 0 017 0v3M20 4v5M17.5 6.5h5"/></svg></button><button id="newNote" class="round" aria-label="Nuova nota" title="Nuova nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.4 2.6a2 2 0 012.9 2.9L12 14.8 8.5 15.5l.7-3.5z"/></svg>
+      </button></span>
+    </div>
+    <label class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" type="search" placeholder="Cerca in tutte le note" autocomplete="off" aria-label="Cerca">
+    </label>
+  </header>
+  <div id="items"></div>
+  <footer class="lfoot glassy"><button id="newSecret2" class="round left" aria-label="Nuova nota segreta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="13" height="10" rx="2"/><path d="M7 11V8a3.5 3.5 0 017 0v3M20 4v5M17.5 6.5h5"/></svg></button><span id="lcount"></span><button id="newNote2" class="round" aria-label="Nuova nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.4 2.6a2 2 0 012.9 2.9L12 14.8 8.5 15.5l.7-3.5z"/></svg></button></footer>
+</section>
+
+
+<main id="main">
+  <div id="empty" class="empty">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="12" y="6" width="40" height="52" rx="5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M22 20h20M22 30h20M22 40h12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+    <p>Nessuna nota selezionata</p>
+  </div>
+
+  <section id="editor" hidden>
+    <div class="ebar glassy">
+      <button class="back" id="edBack"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg><span>Note</span></button>
+      <span id="status" class="status"></span>
+      <div class="emeta">
+        <button id="edLock" class="icon" aria-label="Rendi nota segreta" title="Rendi nota segreta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></button>
+        <select id="edFolder" aria-label="Cartella"></select>
+        <select id="edBook" aria-label="Aggiungi a un libro"></select>
+        <button id="edMore" class="icon" aria-label="Altre azioni" title="Altre azioni"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        <button id="edDel" class="icon danger" title="Elimina nota" aria-label="Elimina nota">
+          <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="toolbar glassy" id="tb" role="toolbar" aria-label="Formattazione">
+      <select id="tbBlock" aria-label="Stile paragrafo">
+        <option value="p">Corpo</option>
+        <option value="h1">Intestazione</option>
+        <option value="h2">Sottointestazione</option>
+      </select>
+      <select id="tbFont" aria-label="Carattere"></select>
+      <span class="sep"></span>
+      <button data-cmd="bold" title="Grassetto"><b>B</b></button>
+      <button data-cmd="italic" title="Corsivo"><i>I</i></button>
+      <button data-cmd="underline" title="Sottolineato"><u>U</u></button>
+      <span class="sep"></span>
+      <button data-cmd="justifyLeft" title="Allinea a sinistra"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg></button>
+      <button data-cmd="justifyCenter" title="Centra"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></svg></button>
+      <button data-cmd="justifyRight" title="Allinea a destra"><svg viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></svg></button>
+      <button data-cmd="justifyFull" title="Giustifica"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg></button>
+      <span class="sep"></span>
+      <span id="swatches" class="swatches"></span>
+      <label class="custom" id="tbColorWrap" title="Colore attuale · scegli un altro colore"><input type="color" id="tbColor" value="#8B5A36" aria-label="Scegli colore"></label>
+      <span class="sep"></span>
+      <button id="tbMagic" class="tbmagic" title="Magie" aria-label="Magie"><svg viewBox="0 0 24 24"><path d="M5 19L15 9M14 4v3M19 9h3M18.5 5.5l-2 2M10 3l.7 1.8L12.5 5.5l-1.8.7L10 8l-.7-1.8L7.5 5.5l1.8-.7z"/></svg></button>
+      <span class="sep"></span>
+      <button data-cmd="insertUnorderedList" title="Elenco puntato"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg></button>
+      <label class="attach" title="Carica file o immagini">
+        <svg viewBox="0 0 24 24"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7-7L13 4.5a3.3 3.3 0 014.7 4.7l-7.8 7.8a1.7 1.7 0 01-2.4-2.4l7.1-7.1"/></svg>
+        <input type="file" id="tbFile" multiple hidden>
+      </label>
+      <button id="tbMic" title="Registra un memo vocale" aria-label="Registra un memo vocale"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
+    </div>
+
+    <div class="paper" id="paper">
+      <div id="cHead" class="chead" hidden>
+        <div class="avatar big" id="cAv"></div>
+        <h1 id="cName"></h1>
+        <p id="cSub"></p>
+        <div class="qa">
+          <a id="qaTel" class="qbtn"><svg viewBox="0 0 24 24"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 005 5L14 13l5 2v3a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg><span>Chiama</span></a>
+          <a id="qaMail" class="qbtn"><svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 7l9 6 9-6"/></svg><span>Email</span></a>
+          <button id="qaAsk" class="qbtn" type="button"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/></svg><span>Sintesi</span></button>
+          <a id="qaWeb" class="qbtn" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9s1.2-6.4 3.7-9z"/></svg><span>Sito</span></a>
+        </div>
+        <div class="cgrp">
+          <label class="crow"><span>Nome</span><input id="cFirst" autocomplete="off" placeholder="Nome"></label>
+          <label class="crow"><span>Cognome</span><input id="cLast" autocomplete="off" placeholder="Cognome"></label>
+          <label class="crow"><span>Nome d’arte</span><input id="cStage" autocomplete="off" placeholder="Facoltativo"></label>
+        </div>
+        <div class="cgrp">
+          <label class="crow"><span>Telefono</span><input id="cPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="+39 …"></label>
+          <label class="crow"><span>Email</span><input id="cEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" placeholder="nome@esempio.it"></label>
+          <label class="crow"><span>Compleanno</span><input id="cBirthday" type="date"></label>
+          <label class="crow"><span>Sito web</span><input id="cWeb" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="www.esempio.it"></label>
+        </div>
+        <h3 class="clabel">Note sul contatto</h3>
+      </div>
+      <nav id="edCrumb" class="crumb" hidden aria-label="Percorso"></nav>
+      <input id="edTitle" class="etitle" placeholder="Titolo" autocomplete="off" aria-label="Titolo della nota">
+      <div id="edBooks" class="chips"></div>
+      <div id="edTags" class="tagrow"></div>
+      <div id="dayBar" class="daybar" hidden></div>
+      <div id="tplStrip" class="tplstrip" hidden></div>
+      <div id="ed" class="content" contenteditable="true" spellcheck="true" data-ph="Inizia a scrivere… usa # per collegare una nota e @ per un contatto"></div>
+      <div id="edFiles" class="files"></div>
+      <div id="edLinks" class="blinks"></div>
+      <div id="edKids" class="blinks kids"></div>
+    </div>
+  </section>
+
+  <section id="lockv" hidden>
+    <div class="ebar glassy"><button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Note</button><span></span><span></span></div>
+    <form id="lkForm" class="lkbox" autocomplete="off">
+      <div class="lkicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></div>
+      <h2>Nota segreta</h2>
+      <p>Il contenuto è cifrato. Inserisci la password per leggerlo.</p>
+      <input id="lkPw" type="password" autocomplete="off" placeholder="Password" aria-label="Password delle note segrete">
+      <button id="lkGo" type="submit">Sblocca</button>
+      <button id="lkPk" type="button" class="lkpk" hidden><svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M9 9v1M15 9v1M12 9v4h-1M9 16c1.7 1.3 4.3 1.3 6 0"/></svg>Sblocca con Face ID</button>
+      <p id="lkErr" class="lkerr" role="alert"></p>
+      <button type="button" class="wlink lkforgot" id="lkForgot">Password dimenticata?</button>
+    </form>
+  </section>
+
+  <section id="pane" hidden>
+    <div class="ebar glassy"><button class="back" id="paneBack"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg><span>Indietro</span></button><b id="paneTitle" class="ptitle"></b><div class="emeta" id="paneTools"></div></div>
+    <div class="book pane" id="paneBody"></div>
+  </section>
+
+  <section id="reader" hidden>
+    <div class="ebar glassy">
+      <button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Capitoli</button>
+      <div id="bkTabs" class="btabs" role="tablist" aria-label="Modalità del libro"></div>
+      <div class="emeta">
+        <button id="bkCopy" class="pill">Esporta</button>
+        <button id="bkAdd" class="pill solid">+ Capitolo</button>
+      </div>
+    </div>
+    <div class="book" id="book"></div>
+  </section>
+</main>
+
+
+<div id="ac" class="ac glassy" role="listbox" aria-label="Suggerimenti" hidden></div>
+
+
+<div id="set" class="dlg" hidden>
+  <div class="sbox" role="dialog" aria-modal="true" aria-labelledby="setT">
+    <header><span></span><h2 id="setT">Impostazioni</h2><button id="setClose" class="done">Fine</button></header>
+    <h3>Aspetto</h3>
+    <div class="seg" role="radiogroup" aria-label="Aspetto">
+      <button role="radio" data-theme-set="auto">Automatico</button>
+      <button role="radio" data-theme-set="light">Giorno</button>
+      <button role="radio" data-theme-set="dark">Notte</button>
+    </div>
+    <h3>Suoni</h3>
+    <div class="cgrp"><label class="srow"><span>Suoni dell’app</span><input type="checkbox" id="setSound" class="switch"></label>
+      <label class="srow"><span>Volume</span><input type="range" id="sndVol" min="0" max="1" step="0.05" aria-label="Volume generale"></label></div>
+    <p class="foot" style="margin:12px 0 4px">Timbro dei suoni (cambia il suono dei tocchi, non i colori): Legno è secco, Vetro risuona, Minimal è appena udibile, Seta è morbido, profondo e discreto.</p><div class="seg" role="radiogroup" aria-label="Profilo sonoro"><button role="radio" data-sprof="legno">Legno</button><button role="radio" data-sprof="vetro">Vetro</button><button role="radio" data-sprof="minimal">Minimal</button><button role="radio" data-sprof="seta">Seta</button></div>
+    <div class="cgrp" id="sndCats" style="margin-top:10px"></div>
+    <p class="foot">Ogni categoria ha il suo volume: tocca ▶ per ascoltarla. Su iPhone i suoni rispettano l’interruttore silenzioso.</p>
+    <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Riduci il movimento</span><input type="checkbox" id="setMotion" class="switch"></label><label class="srow"><span>Testo più grande</span><input type="checkbox" id="setBig" class="switch"></label></div>
+    <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Frasi della Home</span><select id="setQuote" aria-label="Cartella delle frasi della Home"></select></label></div>
+    <p class="foot">Ogni paragrafo delle note di questa cartella è una frase. Cambia a ogni apertura e ogni 10 secondi.</p>
+    <h3>Sincronizzazione</h3>
+    <div class="cgrp synbox" id="syncBox"></div>
+    <p class="foot">Collega telefono e computer. Le note vengono cifrate sul dispositivo con la tua password prima di partire: il server conserva solo dati illeggibili. Le chiavi AI e YouTube restano su ogni dispositivo.</p>
+    <p class="foot">Il movimento si riduce anche da solo se lo hai chiesto nelle impostazioni di accessibilità del dispositivo.</p>
+    <h3>Note segrete</h3>
+    <div class="cgrp">
+      <button class="srow act" id="secLock">Blocca ora</button>
+      <button class="srow act" id="secPw">Cambia password</button>
+      <button class="srow act" id="secPk">Sblocco con Face ID o Touch ID</button>
+      <button class="srow act" id="secForgot">Ho dimenticato la password: creane una nuova</button>
+      <button class="srow act" id="secOld" hidden>Recupera le note segrete precedenti</button>
+    </div>
+    <p class="foot" id="secInfo"></p>
+    <h3>Assistente AI</h3>
+    <div class="cgrp">
+      <label class="srow"><span>Chiave Gemini</span><input id="aiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla la chiave"></label>
+      <label class="srow" id="aiModelRow"><span>Modello</span><select id="aiModel"></select></label>
+      <button class="srow act" id="aiSave">Salva e verifica</button>
+      <button class="srow act red" id="aiDel">Rimuovi chiave</button>
+    </div>
+    <p class="foot">La chiave è gratuita: la crei su <a href="https://aistudio.google.com/" target="_blank" rel="noopener">aistudio.google.com</a> con “Get API key”. Resta solo su questo dispositivo e non entra nei backup. Con il piano gratuito Google può usare i testi inviati per migliorare i suoi servizi: le note segrete non vengono mai inviate.</p>
+    <h3>Backup</h3>
+    <div class="cgrp">
+      <button class="srow act" id="bkExport">Esporta backup</button>
+      <label class="srow act">Importa backup<input type="file" id="bkImport" accept=".json,application/json" hidden></label>
+    </div>
+    <p class="foot" id="bkInfo"></p>
+  </div>
+</div>
+
+
+<div id="mg" class="dlg" hidden>
+  <div class="sbox" role="dialog" aria-modal="true" aria-labelledby="mgT">
+    <header><span></span><h2 id="mgT">Magie del libro</h2><button id="mgDone" class="done">Fine</button></header>
+    <p class="foot">Scegli cosa può fare questo libro. Puoi cambiarle quando vuoi.</p>
+    <div id="mgList" class="mglist"></div>
+  </div>
+</div>
+<input type="file" id="docIn" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
+
+<div id="recBar" class="recbar" hidden role="status"><span class="recdot"></span><b id="recTime">0:00</b><span>Registrazione…</span><button id="recCancel" class="pill">Annulla</button><button id="recStop" class="pill solid">Fine</button></div>
+<input type="file" id="photoIn" accept="image/*" hidden>
+<div id="printArea" aria-hidden="true"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+
+<div id="rowdlg" class="dlg" hidden><div class="sbox" role="dialog" aria-modal="true" aria-labelledby="rowT"><header><button class="done left" id="rowDel">Elimina</button><h2 id="rowT">Riga</h2><button id="rowDone" class="done">Fine</button></header><div id="rowBody"></div></div></div>
+
+
+<div id="vplayer" class="vplayer" hidden role="dialog" aria-label="Lettore">
+  <div class="vph"><span class="vpgrip" aria-hidden="true"></span><b id="vpTitle"></b>
+    <button id="vpTs" title="Inserisci il minuto nella nota" aria-label="Inserisci il minuto nella nota" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+    <button id="vpSplit" title="Schermo diviso" aria-label="Schermo diviso"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></button>
+    <button id="vpMin" title="Riduci" aria-label="Riduci"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="vpClose" title="Chiudi" aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div id="vpBody" class="vpbody"></div><span class="vpres" aria-hidden="true"></span>
+</div>
+<div id="lightbox" class="lightbox" hidden role="dialog" aria-label="Foto"><button class="lbx" id="lbClose" aria-label="Chiudi">✕</button><button class="lbn" id="lbPrev" aria-label="Precedente">‹</button><figure><img id="lbImg" alt=""><figcaption id="lbCap"></figcaption></figure><button class="lbn" id="lbNext" aria-label="Successiva">›</button></div>
+<input type="file" id="camIn" accept="image/*" capture="environment" hidden>
+
+<button id="focusChip" class="focuschip" hidden aria-label="Timer di concentrazione"><span class="fcring"></span><b id="fcTime">25:00</b></button>
+
+<div id="vinyl" class="vinyl" hidden role="dialog" aria-label="Vinili">
+  <div class="vnh"><span class="vdisc" aria-hidden="true"></span><b>Vinili</b><div class="seg2" role="tablist"><button data-vtab="search" role="tab">Cerca</button><button data-vtab="lib" role="tab">I miei vinili</button></div><button class="lbx sm" id="vnClose" aria-label="Chiudi">✕</button></div>
+  <div id="vnNow" class="vnnow" hidden></div>
+  <div id="vnBody" class="vnbody"></div>
+</div>
+<div id="rdBar" class="rdbar" hidden role="region" aria-label="Lettura ad alta voce"></div>
+<button id="vinylChip" class="vinylchip" hidden aria-label="Musica in riproduzione"><span class="vdisc spin"></span><b id="vcT"></b></button>
+
+
+<aside id="magicPanel" class="mpanel" hidden aria-label="Magie">
+  <header><h2>✦ Magie</h2><button class="done" id="mpClose">Chiudi</button></header>
+  <div class="mpctx" id="mpCtx"></div>
+  <label class="search mpsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="mpQ" type="search" placeholder="Cerca una magia" autocomplete="off"></label>
+  <div id="mpBody"></div>
+</aside>
+
+
+<div id="cmdk" class="dlg cmdk" hidden><div class="ckbox" role="dialog" aria-modal="true" aria-label="Cerca e comandi"><div class="ckin"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="ckQ" placeholder="Cerca note, persone, comandi…" autocomplete="off" aria-label="Cerca"><kbd>esc</kbd></div><div id="ckList" role="listbox"></div></div></div>
+
+
+<div id="sheet" class="dlg sheetwrap" hidden><div class="sheetbox" role="dialog" aria-modal="true"><p id="shTitle"></p><div id="shItems"></div><button class="shcancel" data-sh="">Annulla</button></div></div>
+
+
+<div id="dlg" class="dlg" hidden>
+  <form id="dlgForm" class="dbox">
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgText"></p>
+    <input id="dlgInput" autocomplete="off">
+    <select id="dlgSelect"></select>
+    <div class="dbtns" id="dlgBtns"></div>
+  </form>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
