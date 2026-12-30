@@ -100,6 +100,7 @@
     <div class="ebar glassy">
       <button class="back" id="edBack"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg><span>Note</span></button>
       <span id="status" class="status"></span>
+      <span id="nwBtns" class="nwbtns"><button id="nwFloat" class="icon" title="Nota in una finestra mobile" aria-label="Nota in una finestra mobile"></button><button id="nwSplit" class="icon" title="Nota a metà schermo" aria-label="Nota a metà schermo"></button><button id="nwExt" class="icon" title="Stacca la nota in una finestra separata" aria-label="Stacca la nota in una finestra separata"></button></span>
       <div class="emeta">
         <button id="edLock" class="icon" aria-label="Rendi nota segreta" title="Rendi nota segreta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></button>
         <select id="edFolder" aria-label="Cartella"></select>
@@ -128,10 +129,9 @@
       <button data-cmd="justifyRight" title="Allinea a destra"><svg viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></svg></button>
       <button data-cmd="justifyFull" title="Giustifica"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg></button>
       <span class="sep"></span>
-      <span id="swatches" class="swatches"></span>
-      <label class="custom" id="tbColorWrap" title="Colore attuale · scegli un altro colore"><input type="color" id="tbColor" value="#8B5A36" aria-label="Scegli colore"></label>
+      <button id="tbCol" class="tbcol" title="Colore del testo" aria-label="Colore del testo"><b>A</b></button><button id="tbLast" class="tbcol last" title="Applica l’ultimo colore usato" aria-label="Applica l’ultimo colore usato"><i></i></button>
       <span class="sep"></span>
-      <button id="tbMagic" class="tbmagic" title="Magie" aria-label="Magie"><svg viewBox="0 0 24 24"><path d="M5 19L15 9M14 4v3M19 9h3M18.5 5.5l-2 2M10 3l.7 1.8L12.5 5.5l-1.8.7L10 8l-.7-1.8L7.5 5.5l1.8-.7z"/></svg></button>
+      <button id="tbMagic" class="tbmagic" title="Magie" aria-label="Magie"><svg viewBox="0 0 24 24"><path d="M3.6 18.1L13 8.7l2.3 2.3-9.4 9.4a1.63 1.63 0 01-2.3-2.3zM10.8 10.9l2.3 2.3"/><path d="M18 2.4l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9zM19.4 12.6v3.4M17.7 14.3h3.4M7.6 3.4v3.4M5.9 5.1h3.4"/></svg></button>
       <span class="sep"></span>
       <button data-cmd="insertUnorderedList" title="Elenco puntato"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg></button>
       <label class="attach" title="Carica file o immagini">
@@ -223,19 +223,19 @@
       <button role="radio" data-theme-set="light">Giorno</button>
       <button role="radio" data-theme-set="dark">Notte</button>
     </div>
+    <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Riduci il movimento</span><input type="checkbox" id="setMotion" class="switch"></label><label class="srow"><span>Testo più grande</span><input type="checkbox" id="setBig" class="switch"></label></div>
+    <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Frasi della Home</span><select id="setQuote" aria-label="Cartella delle frasi della Home"></select></label></div>
+    <p class="foot">Ogni paragrafo delle note di questa cartella è una frase. Cambia a ogni apertura e ogni 10 secondi.</p>
+    <p class="foot">Il movimento si riduce anche da solo se lo hai chiesto nelle impostazioni di accessibilità del dispositivo.</p>
     <h3>Suoni</h3>
     <div class="cgrp"><label class="srow"><span>Suoni dell’app</span><input type="checkbox" id="setSound" class="switch"></label>
       <label class="srow"><span>Volume</span><input type="range" id="sndVol" min="0" max="1" step="0.05" aria-label="Volume generale"></label></div>
     <p class="foot" style="margin:12px 0 4px">Timbro dei suoni (cambia il suono dei tocchi, non i colori): Legno è secco, Vetro risuona, Minimal è appena udibile, Seta è morbido, profondo e discreto.</p><div class="seg" role="radiogroup" aria-label="Profilo sonoro"><button role="radio" data-sprof="legno">Legno</button><button role="radio" data-sprof="vetro">Vetro</button><button role="radio" data-sprof="minimal">Minimal</button><button role="radio" data-sprof="seta">Seta</button></div>
     <div class="cgrp" id="sndCats" style="margin-top:10px"></div>
     <p class="foot">Ogni categoria ha il suo volume: tocca ▶ per ascoltarla. Su iPhone i suoni rispettano l’interruttore silenzioso.</p>
-    <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Riduci il movimento</span><input type="checkbox" id="setMotion" class="switch"></label><label class="srow"><span>Testo più grande</span><input type="checkbox" id="setBig" class="switch"></label></div>
-    <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Frasi della Home</span><select id="setQuote" aria-label="Cartella delle frasi della Home"></select></label></div>
-    <p class="foot">Ogni paragrafo delle note di questa cartella è una frase. Cambia a ogni apertura e ogni 10 secondi.</p>
     <h3>Sincronizzazione</h3>
     <div class="cgrp synbox" id="syncBox"></div>
     <p class="foot">Collega telefono e computer. Le note vengono cifrate sul dispositivo con la tua password prima di partire: il server conserva solo dati illeggibili. Le chiavi AI e YouTube restano su ogni dispositivo.</p>
-    <p class="foot">Il movimento si riduce anche da solo se lo hai chiesto nelle impostazioni di accessibilità del dispositivo.</p>
     <h3>Note segrete</h3>
     <div class="cgrp">
       <button class="srow act" id="secLock">Blocca ora</button>
@@ -304,7 +304,7 @@
 
 
 <aside id="magicPanel" class="mpanel" hidden aria-label="Magie">
-  <header><h2>✦ Magie</h2><button class="done" id="mpClose">Chiudi</button></header>
+  <header><h2>Magie</h2><button class="done" id="mpClose">Chiudi</button></header>
   <div class="mpctx" id="mpCtx"></div>
   <label class="search mpsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="mpQ" type="search" placeholder="Cerca una magia" autocomplete="off"></label>
   <div id="mpBody"></div>
