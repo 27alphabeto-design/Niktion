@@ -74,7 +74,7 @@
 
 <section id="list">
   <header class="lhead">
-    <button class="back" data-go="side"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Cartelle</button>
+    <button class="back" data-go="side"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg><span>Cartelle</span></button>
     <div class="lrow">
       <h1 id="ltitle">Tutte le note</h1>
       <span class="hbtns"><button id="lockNow" class="round" hidden aria-label="Blocca le note segrete" title="Blocca le note segrete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 017.5-2"/></svg></button><button id="newSecret" class="round" aria-label="Nuova nota segreta" title="Nuova nota segreta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="13" height="10" rx="2"/><path d="M7 11V8a3.5 3.5 0 017 0v3M20 4v5M17.5 6.5h5"/></svg></button><button id="newNote" class="round" aria-label="Nuova nota" title="Nuova nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"/><path d="M18.4 2.6a2 2 0 012.9 2.9L12 14.8 8.5 15.5l.7-3.5z"/></svg>
@@ -180,7 +180,7 @@
   </section>
 
   <section id="lockv" hidden>
-    <div class="ebar glassy"><button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Note</button><span></span><span></span></div>
+    <div class="ebar glassy"><button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg><span>Note</span></button><span></span><span></span></div>
     <form id="lkForm" class="lkbox" autocomplete="off">
       <div class="lkicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></div>
       <h2>Nota segreta</h2>
@@ -200,7 +200,7 @@
 
   <section id="reader" hidden>
     <div class="ebar glassy">
-      <button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg>Capitoli</button>
+      <button class="back" data-go="list"><svg viewBox="0 0 13 22"><path d="M11 2L2 11l9 9"/></svg><span>Capitoli</span></button>
       <div id="bkTabs" class="btabs" role="tablist" aria-label="Modalità del libro"></div>
       <div class="emeta">
         <button id="bkCopy" class="pill">Esporta</button>
@@ -224,6 +224,7 @@
       <button role="radio" data-theme-set="light">Giorno</button>
       <button role="radio" data-theme-set="dark">Notte</button>
     </div>
+    <p class="foot">Vale solo per questo dispositivo: iPhone e Mac possono avere aspetto e Home diversi.</p>
     <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Riduci il movimento</span><input type="checkbox" id="setMotion" class="switch"></label><label class="srow"><span>Testo più grande</span><input type="checkbox" id="setBig" class="switch"></label></div>
     <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Frasi della Home</span><select id="setQuote" aria-label="Cartella delle frasi della Home"></select></label></div>
     <p class="foot">Ogni paragrafo delle note di questa cartella è una frase. Cambia a ogni apertura e ogni 10 secondi.</p>
