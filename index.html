@@ -16,6 +16,8 @@
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@600;700&display=swap">
+
+<script>try{document.documentElement.dataset.pal=localStorage.getItem('nkPal')||'cioccolate'}catch(e){}</script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body data-view="list">
@@ -237,6 +239,9 @@
     <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Frasi della Home</span><select id="setQuote" aria-label="Cartella delle frasi della Home"></select></label></div>
     <p class="foot">Ogni paragrafo delle note di questa cartella è una frase. Cambia a ogni apertura e ogni 10 secondi.</p>
     <p class="foot">Il movimento si riduce anche da solo se lo hai chiesto nelle impostazioni di accessibilità del dispositivo.</p>
+    <h3>Temi</h3>
+    <div class="cgrp pals" id="pals" role="radiogroup" aria-label="Temi"></div>
+    <p class="foot">Ogni tema ha i suoi colori di giorno e di notte. Vale solo per questo dispositivo. I colori che hai scelto tu per note, cartelle e libri non cambiano.</p>
     <h3>Suoni</h3>
     <div class="cgrp"><label class="srow"><span>Suoni dell’app</span><input type="checkbox" switch id="setSound" class="switch"></label>
       <label class="srow"><span>Volume</span><input type="range" id="sndVol" min="0" max="1" step="0.05" aria-label="Volume generale"></label></div>
@@ -346,4 +351,4 @@
 </body>
 </html>
 
-<!--niktion-v70-->
+<!--niktion-v71-->
