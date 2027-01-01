@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#4E2E1E">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Niktion">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -167,7 +167,7 @@
         <h3 class="clabel">Note sul contatto</h3>
       </div>
       <nav id="edCrumb" class="crumb" hidden aria-label="Percorso"></nav>
-      <input id="edTitle" class="etitle" placeholder="Titolo" autocomplete="off" aria-label="Titolo della nota">
+      <textarea id="edTitle" rows="1" enterkeyhint="next" class="etitle" placeholder="Titolo" autocomplete="off" aria-label="Titolo della nota"></textarea>
       <div id="edBooks" class="chips"></div>
       <div id="edTags" class="tagrow"></div>
       <div id="dayBar" class="daybar" hidden></div>
@@ -225,16 +225,19 @@
       <button role="radio" data-theme-set="dark">Notte</button>
     </div>
     <p class="foot">Vale solo per questo dispositivo: iPhone e Mac possono avere aspetto e Home diversi.</p>
-    <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Riduci il movimento</span><input type="checkbox" id="setMotion" class="switch"></label><label class="srow"><span>Testo più grande</span><input type="checkbox" id="setBig" class="switch"></label></div>
+    <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Riduci il movimento</span><input type="checkbox" switch id="setMotion" class="switch"></label><label class="srow"><span>Testo più grande</span><input type="checkbox" switch id="setBig" class="switch"></label></div>
     <div class="cgrp" style="margin-top:14px"><label class="srow"><span>Frasi della Home</span><select id="setQuote" aria-label="Cartella delle frasi della Home"></select></label></div>
     <p class="foot">Ogni paragrafo delle note di questa cartella è una frase. Cambia a ogni apertura e ogni 10 secondi.</p>
     <p class="foot">Il movimento si riduce anche da solo se lo hai chiesto nelle impostazioni di accessibilità del dispositivo.</p>
     <h3>Suoni</h3>
-    <div class="cgrp"><label class="srow"><span>Suoni dell’app</span><input type="checkbox" id="setSound" class="switch"></label>
+    <div class="cgrp"><label class="srow"><span>Suoni dell’app</span><input type="checkbox" switch id="setSound" class="switch"></label>
       <label class="srow"><span>Volume</span><input type="range" id="sndVol" min="0" max="1" step="0.05" aria-label="Volume generale"></label></div>
     <p class="foot" style="margin:12px 0 4px">Timbro dei suoni (cambia il suono dei tocchi, non i colori): Legno è secco, Vetro risuona, Minimal è appena udibile, Seta è morbido, profondo e discreto.</p><div class="seg" role="radiogroup" aria-label="Profilo sonoro"><button role="radio" data-sprof="legno">Legno</button><button role="radio" data-sprof="vetro">Vetro</button><button role="radio" data-sprof="minimal">Minimal</button><button role="radio" data-sprof="seta">Seta</button></div>
     <div class="cgrp" id="sndCats" style="margin-top:10px"></div>
     <p class="foot">Ogni categoria ha il suo volume: tocca ▶ per ascoltarla. Su iPhone i suoni rispettano l’interruttore silenzioso.</p>
+    <div id="hapBox" hidden><h3>Vibrazioni</h3>
+    <div class="cgrp"><label class="srow"><span>Vibrazioni al tocco</span><input type="checkbox" switch id="setHap" class="switch"></label></div>
+    <p class="foot">Un colpetto leggero quando premi, scegli o confermi. Mai mentre scrivi.</p><p class="foot" id="hapIos" hidden>Su iPhone la vibrazione è una sola, quella decisa da Apple, e risponde solo al tocco del dito. Si sente se in Impostazioni › Suoni e feedback aptico è attivo “Feedback aptico di sistema”.</p></div>
     <h3>Sincronizzazione</h3>
     <div class="cgrp synbox" id="syncBox"></div>
     <p class="foot">Collega telefono e computer. Le note vengono cifrate sul dispositivo con la tua password prima di partire: il server conserva solo dati illeggibili. Le chiavi AI e YouTube restano su ogni dispositivo.</p>
